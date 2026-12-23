@@ -19,6 +19,7 @@ try {
   if (m === 'brave' || m === 'slow') G.mode = m;
 } catch (e) {}
 
+const playTap = { t: -1e9, lane: 0 };   // 놀이 영역 마지막 짧은 탭 (더블탭 점프 판정용)
 let snake = null;
 let titleProps = null, titleDecor = null;
 let frameW = 390, frameH = 844;
@@ -268,6 +269,7 @@ function resetRun() {
   G.camTarget = 0; G.camT = 0; G.zScale = 1;
   G.stageVisual = 0; G.stageVisualPrev = 0; G.themeT = 1;
   G.neptuneProgress = -1;
+  playTap.t = -1e9; playTap.lane = 0;
   clearItems();
   nextPatternDist = 24;
   G.firstPat = true;
@@ -310,6 +312,7 @@ function goTitle() {
   G.camTarget = 0; G.camT = 0; G.zScale = 1;
   G.stageVisual = 0; G.stageVisualPrev = 0; G.themeT = 1; G.stage = 0;
   G.px = 0;
+  playTap.t = -1e9; playTap.lane = 0;
   applyTheme();
   decorSetTheme(0, true);
   setTitleModeVisuals(true);
@@ -438,6 +441,7 @@ function toggleCam() {
   if (G.state !== 'playing' && G.state !== 'paused') return;
   G.camTarget = G.camTarget === 0 ? 1 : 0;
   if (G.camTarget === 1) G.lane = 0;
+  playTap.t = -1e9; playTap.lane = 0;
   onCameraSwitch(G.camTarget === 1);
   updateCamUI();
   SFX.whoosh();
@@ -671,7 +675,17 @@ function snapTitleCamera() {
 }
 // camera tuning (live-tweakable through window.__snakeRacing for verification)
 const CAM25 = { y: 5.4, z: 9.8, ly: 0.55, lz: -8.0, fov: 62, pxk: 0.3, lxk: 0.2 };
-const CAM2D = { x: 15.5, y: 2.9, ly: 1.2, lz: -0.95, fov: 50, zscale: 0.36 };
+const CAM2D = { x: 18.7, y: 2.9, ly: 1.2, lz: -2.41, fov: 50, zscale: 0.36, left: 0.21 };
+// 2D 횡스크롤: 뱀돌이를 왼쪽 18~22%에 두고 앞쪽 시야를 넓힌다.
+// 세로(0.46)는 카메라를 18.7까지 더 물려 앞길을 1.5배로, 가로(2.16)는 16.5 거리에서 넓은 가로 비율을 그대로 살린다.
+function tuneCam2DToAspect() {
+  const asp = clamp((camera.aspect || frameW / Math.max(1, frameH)), 0.35, 3.0);
+  const portrait = clamp((1.25 - asp) / 0.75, 0, 1);
+  CAM2D.left = lerp(0.185, 0.21, portrait);
+  CAM2D.x = lerp(16.5, 18.7, portrait);
+  const halfW = CAM2D.x * Math.tan(CAM2D.fov * Math.PI / 360) * asp;
+  CAM2D.lz = (CAM2D.left - 0.5) * 2 * halfW;
+}
 
 function updateCamera(dt) {
   if (G.state === 'title') {
@@ -719,6 +733,7 @@ function resize() {
   renderer.setSize(frameW, frameH, false);
   camera.aspect = frameW / frameH;
   camera.updateProjectionMatrix();
+  tuneCam2DToAspect();
   if (G.state !== 'title' && G.state !== 'over') updateStageUI();
 }
 
@@ -827,8 +842,9 @@ function initInput() {
   press($('#btnSlide'), doSlide);
   press(elBoostBtn, activateBoost);
 
-  // ---- 놀이 영역 제스처 (2.5D): 탭=3구역 레인 직접 이동 · 좌우 드래그=레인 스크럽 · 위/아래 스와이프=점프/슬라이드
+  // ---- 놀이 영역 제스처 (2.5D): 탭=3구역 레인 직접 이동 · 더블탭=점프 · 좌우 드래그=레인 스크럽 · 위/아래 스와이프=점프/슬라이드
   let sw = null;
+  const DOUBLE_TAP_MS = 320;
   const laneFromX = (clientX) => {
     const r = frameEl.getBoundingClientRect();
     const f = clamp((clientX - r.left) / Math.max(1, r.width), 0, 0.999);
@@ -866,7 +882,20 @@ function initInput() {
   });
   const endSw = e => {
     if (!sw || e.pointerId !== sw.id) return;
-    if (!sw.mode && sw.inPlay) setLaneTo(laneFromX(e.clientX));   // 짧은 탭 → 그 구역 레인으로 즉시 이동
+    if (!sw.mode && sw.inPlay && G.state === 'playing') {
+      const now = performance.now();
+      const quick = (now - playTap.t) <= DOUBLE_TAP_MS;
+      if (G.camTarget === 1) {
+        // 2D: 놀이 영역 어디든 빠른 더블탭이면 점프 (느린 단일 탭은 그대로)
+        if (quick) { playTap.t = -1e9; G.lane = 0; doJump(); }
+        else { playTap.t = now; playTap.lane = 0; }
+      } else {
+        const lane = laneFromX(e.clientX);
+        setLaneTo(lane);   // 짧은 단일 탭 → 그 구역 레인으로 즉시 이동
+        if (quick) { playTap.t = -1e9; doJump(); }   // 같은/다른 레인 빠른 더블탭 → 이동 후 즉시 점프
+        else { playTap.t = now; playTap.lane = lane; }
+      }
+    }
     sw = null;
   };
   frameEl.addEventListener('pointerup', endSw);

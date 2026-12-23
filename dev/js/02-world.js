@@ -433,7 +433,22 @@ function buildSkyProps() {
 // they keep the same screen spot and apparent size in both views
 const SKY_CAM_K = Math.tan(25 * Math.PI / 180) / Math.tan(31 * Math.PI / 180);   // ≈ 0.776
 let skyCamK = 1;             // updateFinaleFx 가 쓰는 현재 카메라 보정값
+// Wide landscape frames need the portrait-composed illustrated sky to cover the full width.
+// Scale uniformly (keeping the painted horizon row anchored) and let the sides crop naturally.
+function fitBackdropPlanes() {
+  const fov = camera.fov || 62;
+  const asp = camera.aspect || 0.462;
+  const visH = 2 * BG_D * Math.tan(fov * Math.PI / 360);
+  const visW = visH * asp;
+  const s = Math.max(1, visW / BG_W, visH / BG_H);
+  const cy = BG_HORIZON_Y - (0.5 - BG_ROW_HORIZON) * BG_H * s;
+  for (const m of [bgPlaneA, bgPlaneB]) {
+    m.scale.set(BG_W * s, BG_H * s, 1);
+    m.position.y = cy;
+  }
+}
 function applySkyCamScale(camT) {
+  fitBackdropPlanes();
   const k = lerp(1, SKY_CAM_K, camT);
   skyCamK = k;
   for (const key in skyProps) {
