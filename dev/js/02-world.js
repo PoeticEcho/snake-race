@@ -155,6 +155,7 @@ function collectSkyMats(group) {
 function regSky(name, group, px, py, pz) {
   group.position.set(px, py, pz);
   group.userData.basePos = new THREE.Vector3(px, py, pz);
+  group.userData.baseScale = group.scale.clone();
   group.visible = false;
   camera.add(group);
   skyProps[name] = Object.assign({ group }, collectSkyMats(group));
@@ -162,6 +163,7 @@ function regSky(name, group, px, py, pz) {
 function regSkyExtra(group, px, py, pz) {
   group.position.set(px, py, pz);
   group.userData.basePos = new THREE.Vector3(px, py, pz);
+  group.userData.baseScale = group.scale.clone();
   group.visible = false;
   camera.add(group);
   skyExtras.push(Object.assign({ group }, collectSkyMats(group)));
@@ -193,22 +195,37 @@ function loadTex(file, onReady) {
 function texReady(t) { return !!(t && t.image && t.image.width); }
 function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 function hexA(h, a) { const c = hexRgb(h); return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
-// blend a planet tone over the space backdrop (multiply tint + warm glow rising from the horizon)
+// planet-surface stages (6~13): the space backdrop is blurred into soft nebula clouds so the
+// planets painted into bg_space.webp (top-left, right-top, middle...) dissolve into the tint —
+// we are running ON the planet, so no planet body should hang in the sky.
 function makeTintedBackdrop(img, tint) {
   const c = document.createElement('canvas');
   c.width = img.width; c.height = img.height;
   const g = c.getContext('2d');
-  g.drawImage(img, 0, 0);
+  // heavy blur by downsample -> upsample (no ctx.filter dependency)
+  const sw = 30, sh = Math.round(30 * img.height / img.width);
+  const sc = document.createElement('canvas'); sc.width = sw; sc.height = sh;
+  const sg = sc.getContext('2d');
+  sg.imageSmoothingEnabled = true; sg.imageSmoothingQuality = 'high';
+  sg.drawImage(img, 0, 0, sw, sh);
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(sc, 0, 0, c.width, c.height);
   g.globalCompositeOperation = 'multiply';
-  g.globalAlpha = 0.45;
+  g.globalAlpha = 0.42;
   g.fillStyle = tint; g.fillRect(0, 0, c.width, c.height);
   g.globalCompositeOperation = 'source-over';
   g.globalAlpha = 1;
-  const grd = g.createLinearGradient(0, c.height * 0.05, 0, c.height * 0.62);
-  grd.addColorStop(0, hexA(tint, 0));
-  grd.addColorStop(0.45, hexA(tint, 0.16));
-  grd.addColorStop(1, hexA(tint, 0.40));
+  const grd = g.createLinearGradient(0, c.height * 0.02, 0, c.height * 0.62);
+  grd.addColorStop(0, hexA(tint, 0.10));
+  grd.addColorStop(0.45, hexA(tint, 0.22));
+  grd.addColorStop(1, hexA(tint, 0.46));
   g.fillStyle = grd; g.fillRect(0, 0, c.width, c.height);
+  // soft vignette on the upper sky so bright blobs do not read as planets
+  const vg = g.createLinearGradient(0, 0, 0, c.height * 0.52);
+  vg.addColorStop(0, 'rgba(4,8,26,0.50)');
+  vg.addColorStop(0.55, 'rgba(4,8,26,0.22)');
+  vg.addColorStop(1, 'rgba(4,8,26,0)');
+  g.fillStyle = vg; g.fillRect(0, 0, c.width, c.height);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -252,6 +269,136 @@ function setBackdropPlane(mesh, tex, op) {
   mesh.visible = true;
 }
 
+// ---------------------------------------------------------------- 거대 고리 아치 (STAGE 11 토성 · STAGE 12 천왕성)
+// RingGeometry 기본 UV 는 반지름과 무관한 (cos,sin) 원형 매핑이라 줄무늬 텍스처가 안 그려집니다.
+// → 반지름 방향 u(안쪽 0 → 바깥쪽 1), 각도 방향 v(아치 시작 0 → 끝 1)로 직접 다시 매핑한 뒤
+//   캔버스 텍스처 가로축에 고리 줄무늬(황금·크림·카시니 간극…), 세로축 양 끝에 페이드를 그립니다.
+function ringBandGeo(innerR, outerR, thetaStart, thetaLength, thetaSegs, radialSegs) {
+  const geo = new THREE.RingGeometry(innerR, outerR, thetaSegs, radialSegs, thetaStart, thetaLength);
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i);
+    const r = Math.hypot(x, y);
+    const u = clamp((r - innerR) / (outerR - innerR), 0, 1);
+    let a = Math.atan2(y, x) - thetaStart;
+    a = ((a % TAU) + TAU) % TAU;
+    uv.setXY(i, u, clamp(a / thetaLength, 0, 1));
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+// knots: [u, '#hex', alpha] — 선형 보간 + 잔줄무늬(링렛) 변주 + 각도 방향 결 + 양 끝 페이드
+function makeRingBandTex(knots, w, h, opts) {
+  opts = opts || {};
+  const fine = opts.fine || 0, fineFreq = opts.fineFreq || 140;
+  const tex = makeCanvas(w, h, (g) => {
+    for (let x = 0; x < w; x++) {
+      const u = (x + 0.5) / w;
+      let r = 0, gg = 0, bb = 0, al = 0;
+      for (let i = 0; i < knots.length - 1; i++) {
+        const a = knots[i], b = knots[i + 1];
+        if (u <= b[0] || i === knots.length - 2) {
+          const t = clamp((u - a[0]) / Math.max(1e-5, b[0] - a[0]), 0, 1);
+          const ca = hexRgb(a[1]), cb = hexRgb(b[1]);
+          r = Math.round(ca[0] + (cb[0] - ca[0]) * t);
+          gg = Math.round(ca[1] + (cb[1] - ca[1]) * t);
+          bb = Math.round(ca[2] + (cb[2] - ca[2]) * t);
+          al = a[2] + (b[2] - a[2]) * t;
+          break;
+        }
+      }
+      if (fine) al *= 1 + fine * (Math.sin(u * fineFreq) * 0.6 + Math.sin(u * fineFreq * 0.37 + 1.7) * 0.4);
+      g.fillStyle = 'rgba(' + r + ',' + gg + ',' + bb + ',' + clamp(al, 0, 1).toFixed(3) + ')';
+      g.fillRect(x, 0, 1, h);
+    }
+    // 각도 방향 은은한 결(밝기 변화)
+    g.globalCompositeOperation = 'source-atop';
+    for (let k = 0; k < 6; k++) {
+      const y0 = (k / 6) * h;
+      const gr = g.createLinearGradient(0, y0, 0, y0 + h / 6);
+      const a = 0.05 + 0.04 * Math.sin(k * 2.1);
+      gr.addColorStop(0, 'rgba(255,255,255,0)');
+      gr.addColorStop(0.5, 'rgba(255,255,255,' + a.toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, y0, w, h / 6 + 1);
+    }
+    g.globalCompositeOperation = 'source-over';
+    if (opts.endFade) {
+      g.globalCompositeOperation = 'destination-in';
+      const eg = g.createLinearGradient(0, 0, 0, h);
+      eg.addColorStop(0, 'rgba(0,0,0,0)');
+      eg.addColorStop(opts.endFade, 'rgba(0,0,0,1)');
+      eg.addColorStop(1 - opts.endFade, 'rgba(0,0,0,1)');
+      eg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = eg; g.fillRect(0, 0, w, h);
+      g.globalCompositeOperation = 'source-over';
+    }
+  });
+  return tex;
+}
+function softGlowTex(tex, blur) {
+  const src = tex.image;
+  const w = 256, h = Math.max(16, Math.round(256 * src.height / src.width));
+  return makeCanvas(w, h, (g) => {
+    const sc = document.createElement('canvas');
+    sc.width = Math.max(8, Math.round(w / blur)); sc.height = Math.max(4, Math.round(h / blur));
+    const sg = sc.getContext('2d');
+    sg.imageSmoothingEnabled = true; sg.imageSmoothingQuality = 'high';
+    sg.drawImage(src, 0, 0, sc.width, sc.height);
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(sc, 0, 0, w, h);
+  });
+}
+// 토성 고리: 안쪽 C(어두움) · B(밝음) · 카시니 간극 · A · 엔케 간극 · F(희미)
+const SATURN_RING_KNOTS = [
+  [0.000, '#b8945c', 0.00], [0.030, '#b8945c', 0.12], [0.055, '#c9a468', 0.34], [0.150, '#d8b678', 0.42],
+  [0.170, '#f7dda4', 0.80], [0.300, '#fce7b6', 0.90], [0.420, '#f3d699', 0.84], [0.520, '#f9e2ab', 0.86],
+  [0.555, '#c9a268', 0.56], [0.585, '#7c5c32', 0.10], [0.640, '#6b4f2b', 0.07], [0.655, '#e8c483', 0.62],
+  [0.720, '#f1d293', 0.82], [0.790, '#e7c384', 0.80], [0.805, '#9a7a48', 0.16], [0.825, '#e9c788', 0.76],
+  [0.880, '#d9b479', 0.56], [0.905, '#c9a46b', 0.34], [0.955, '#b8945c', 0.12], [1.000, '#b8945c', 0.00]
+];
+// 천왕성 고리: 차가운 민트·하늘색 얇은 다중 고리들
+const URANUS_RING_KNOTS = [
+  [0.00, '#bff7ff', 0.00], [0.05, '#bff7ff', 0.05], [0.10, '#e6feff', 0.88], [0.155, '#a8f0fa', 0.28],
+  [0.24, '#bff7ff', 0.07], [0.29, '#e3feff', 0.72], [0.33, '#9fe9f5', 0.20], [0.43, '#c8fbff', 0.07],
+  [0.49, '#dcfeff', 0.80], [0.53, '#8fe0f0', 0.22], [0.61, '#bff7ff', 0.05], [0.66, '#ccfcff', 0.58],
+  [0.69, '#8fe0f0', 0.12], [0.77, '#dcfeff', 0.70], [0.81, '#9fe9f5', 0.16], [0.89, '#bff7ff', 0.30],
+  [1.00, '#bff7ff', 0.00]
+];
+function makeRingArch(geo, tex, glowTex, glowOp, normalOp) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: normalOp, depthWrite: false, fog: false, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geo, mat);
+  g.add(mesh);
+  if (glowTex) {
+    const gmat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: glowOp, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    const gm = new THREE.Mesh(geo, gmat);
+    gm.scale.setScalar(1.035);
+    g.add(gm);
+  }
+  g.userData.ring = mesh;
+  return g;
+}
+// STAGE 11 토성: 지평선 위를 왼쪽에서 오른쪽으로 광활하게 가로지르는 거대한 수평 고리 아치
+function buildSaturnRingArch() {
+  const ARC = 2.6;   // 꼭대기(π/2)를 중심으로 좌우로 길게 — 지평선 위 HUD 아래 띠에 딱 맞게
+  const geo = ringBandGeo(38.5, 43, Math.PI / 2 - ARC / 2, ARC, 180, 10);
+  const tex = makeRingBandTex(SATURN_RING_KNOTS, 1024, 64, { fine: 0.11, fineFreq: 150, endFade: 0.05 });
+  const arch = makeRingArch(geo, tex, softGlowTex(tex, 9), 0.55, 0.96);
+  arch.rotation.z = -0.04;
+  return arch;
+}
+// STAGE 12 천왕성: 지평선에서 하늘을 세로로 쫙 가르며 뻗어 올라가는 거대한 수직 고리 아치
+function buildUranusRingArch() {
+  const a0 = -22 * Math.PI / 180, ARC = 224 * Math.PI / 180;   // 왼쪽 지평선 → 꼭대기 → 오른쪽 지평선
+  const geo = ringBandGeo(38, 46, a0, ARC, 220, 8);
+  const tex = makeRingBandTex(URANUS_RING_KNOTS, 512, 96, { fine: 0.05, fineFreq: 60, endFade: 0.07 });
+  const arch = makeRingArch(geo, tex, softGlowTex(tex, 8), 0.5, 0.98);
+  arch.scale.set(7.2 / 42, 12.4 / 42, 1);   // 반지름 42 밴드 → 가로 ±7.2 · 세로 ±12.4 의 세로로 긴 타원 고리
+  arch.rotation.z = 0.065;
+  return arch;
+}
+
 function buildSkyProps() {
   const glow = (color, size, op) => {
     const m = new THREE.SpriteMaterial({ map: HALO_TEX, color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
@@ -267,31 +414,16 @@ function buildSkyProps() {
     return g;
   };
 
-  // ---- main celestial for stages 5~10 (우주 + 행성): draft illustrations replace the procedural balls ----
-  // screen centre ≈ x 0.45 / y 0.22 in the 2.5D view — the open nebula strip between bg_space's own planets
-  regSky('saturn',  planet('pl_saturn.webp',  240 / 168, 4.3, 0xffe08a, 11, 0.30), -0.8, 10.0, -30);
-  regSky('mercury', planet('pl_mercury.webp', 236 / 240, 4.4, 0xffe6c8, 8.5, 0.28), -0.8, 10.0, -30);
-  regSky('venus',   planet('pl_venus.webp',   240 / 239, 4.6, 0xffb347, 10, 0.42), -0.8, 10.0, -30);
-  regSky('earth',   planet('pl_earth.webp',   240 / 239, 4.9, 0x8fd4ff, 8.5, 0.40), -0.8, 10.0, -30);
-  regSky('mars',    planet('pl_mars.webp',    238 / 240, 4.4, 0xff9a70, 8, 0.30), -0.8, 10.0, -30);
-  regSky('jupiter', planet('pl_jupiter.webp', 200 / 203, 5.4, 0xffc98e, 13, 0.26), -0.8, 10.5, -32);
+  // ---- STAGE 5 · 우주: 먼 우주 공간 — 토성 일러스트가 멀리 떠 있는 태양계 뷰 (그대로 유지) ----
+  regSky('saturn',  planet('pl_saturn.webp', 400 / 242, 4.3, 0xffe08a, 11, 0.30), -0.8, 10.0, -30);
 
-  // ---- STAGE 11~13: 토성(고리 수평) · 천왕성(고리 수직) · 해왕성 ----
-  // pl_saturn.webp / pl_uranus.webp 는 고리가 각각 +25.5° / +33° 기울어 그려져 있어,
-  // 고리가 수평(토성)·수직(천왕성)으로 보이도록 스프라이트를 그만큼 돌립니다.
-  const saturnBig = planet('pl_saturn.webp', 240 / 168, 7.8, 0xffe2a0, 16, 0.36);
-  saturnBig.children[1].material.rotation = -25.5 * Math.PI / 180;      // 고리 수평
-  regSky('saturnBig', saturnBig, -0.2, 10.9, -36);
+  // ---- STAGE 11~12: 행성 본체 스프라이트 대신 하늘을 가로지르는 거대 고리 아치 ----
+  regSky('saturnRing', buildSaturnRingArch(), 0, -22.5, -50);
+  regSky('uranusRing', buildUranusRingArch(), 0, 17.5, -48);
 
-  const uranusBig = planet('pl_uranus.webp', 240 / 196, 7.0, 0x9ff2ff, 14, 0.36);
-  uranusBig.children[1].material.rotation = (90 - 33) * Math.PI / 180;  // 고리 수직 (≈ Math.PI × 0.317)
-  regSky('uranusBig', uranusBig, -0.2, 10.9, -36);
-
-  regSky('neptuneBig', planet('pl_neptune.webp', 201 / 240, 4.9, 0x7fd8ff, 12, 0.34), -4.6, 12.2, -40);
-
-  // ---- small distant planet props (space + planet stages): 해왕성·명왕성 ----
-  regSkyExtra(planet('pl_neptune.webp', 201 / 240, 2.1, 0, 0, 0, 0.92),  3.0, 13.2, -40);
-  regSkyExtra(planet('pl_pluto.webp',   226 / 227, 1.3, 0, 0, 0, 0.90),  3.2, 15.1, -40);
+  // ---- small distant planet props (STAGE 5 우주 전용): 해왕성·명왕성 ----
+  regSkyExtra(planet('pl_neptune.webp', 267 / 356, 2.1, 0, 0, 0, 0.92),  3.0, 13.2, -40);
+  regSkyExtra(planet('pl_pluto.webp',   234 / 235, 1.3, 0, 0, 0, 0.90),  3.2, 15.1, -40);
 }
 // the sky props are camera children: in the 2D view (fov 50° vs 62°) shrink them by the FOV ratio so
 // they keep the same screen spot and apparent size in both views
@@ -301,14 +433,14 @@ function applySkyCamScale(camT) {
   const k = lerp(1, SKY_CAM_K, camT);
   skyCamK = k;
   for (const key in skyProps) {
-    const g = skyProps[key].group, b = g.userData.basePos;
+    const g = skyProps[key].group, b = g.userData.basePos, bs = g.userData.baseScale;
     g.position.set(b.x * k, b.y * k, b.z);
-    g.scale.setScalar(k);
+    g.scale.set(bs.x * k, bs.y * k, bs.z * k);
   }
   for (const ex of skyExtras) {
-    const g = ex.group, b = g.userData.basePos;
+    const g = ex.group, b = g.userData.basePos, bs = g.userData.baseScale;
     g.position.set(b.x * k, b.y * k, b.z);
-    g.scale.setScalar(k);
+    g.scale.set(bs.x * k, bs.y * k, bs.z * k);
     // the small distant props are composed for the 2.5D sky; hide them in the 2D side view
     g.visible = (ex.op || 0) > 0.02 && camT < 0.45;
   }
@@ -366,7 +498,7 @@ const finale = (function () {
   group.add(glowSp); group.add(sp);
   group.visible = false;
   camera.add(group);
-  return { group, sp, spMat, glowSp, glowMat, aspect: 226 / 227 };
+  return { group, sp, spMat, glowSp, glowMat, aspect: 234 / 235 };
 })();
 // p: 해왕성 진행률 0→1 (음수·null 이면 숨김). 지평선 중앙의 아주 작은 점에서 시작해 점점 크고 선명하게 다가옵니다.
 function updateFinaleFx(p) {

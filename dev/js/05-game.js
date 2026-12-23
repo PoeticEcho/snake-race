@@ -34,8 +34,10 @@ const elScore = $('#scoreVal'), elBestStars = $('#bestStars'), elHearts = $('#he
 const elStageChip = $('#stageChip'), elTrack = $('#stageTrack'), elToast = $('#toast');
 const elCamBadge = $('#camBadge'), elCamBtn = $('#btnCam'), elMuteIcon = $('#muteIcon');
 const elGauge = $('#gauge'), elBoostBtn = $('#btnBoost'), elBoostLabel = $('#boostLabel');
-const elLaneRow = $('#laneRow'), elSpeedFx = $('#fx-speed'), elHitFx = $('#fx-hit'), elFlashFx = $('#fx-flash');
+const elSpeedFx = $('#fx-speed'), elHitFx = $('#fx-hit'), elFlashFx = $('#fx-flash');
 const elFloaties = $('#floaties');
+const elLaneZones = { '-1': document.querySelector('#laneFx .lz.left'), '0': document.querySelector('#laneFx .lz.mid'), '1': document.querySelector('#laneFx .lz.right') };
+const elTutorial = $('#tutorial');
 const elTRecord = $('#tRecord'), elTPath = $('#tPath');
 const elEndVid = $('#endingVideo');
 
@@ -115,7 +117,45 @@ function updateGaugeUI() {
 }
 function updateCamUI() {
   elCamBadge.textContent = G.camTarget === 0 ? '2.5D' : '2D';
-  elLaneRow.classList.toggle('off', G.camTarget === 1);
+}
+// 3레인 탭·스크럽 시각 피드백: 누른/지나간 구역에 잠깐 화살표·물결이 번쩍
+let laneFxTimer = 0;
+function laneFlash(lane) {
+  const z = elLaneZones[String(lane)];
+  if (!z) return;
+  for (const k in elLaneZones) if (elLaneZones[k] && elLaneZones[k] !== z) elLaneZones[k].classList.remove('on');
+  z.classList.remove('on');
+  void z.offsetWidth;
+  z.classList.add('on');
+  clearTimeout(laneFxTimer);
+  laneFxTimer = setTimeout(() => { z.classList.remove('on'); }, 360);
+}
+// 최초 1회 조작법 가이드 (?tutorial=1 로 언제든 다시 볼 수 있음)
+let tutTimer = 0;
+function tutorialForced() {
+  try { return /(?:\?|&)tutorial=1\b/.test(location.search); } catch (e) { return false; }
+}
+function showTutorial(ms) {
+  if (!elTutorial) return;
+  elTutorial.classList.remove('hide');
+  elTutorial.setAttribute('aria-hidden', 'false');
+  clearTimeout(tutTimer);
+  tutTimer = setTimeout(dismissTutorial, ms || 3500);
+}
+function dismissTutorial() {
+  clearTimeout(tutTimer);
+  if (elTutorial && !elTutorial.classList.contains('hide')) {
+    elTutorial.classList.add('hide');
+    elTutorial.setAttribute('aria-hidden', 'true');
+  }
+}
+function maybeShowTutorial() {
+  let seen = false;
+  try { seen = localStorage.getItem('blue-snake-racing-tutorial') === '1'; } catch (e) {}
+  if (!seen || tutorialForced()) {
+    try { localStorage.setItem('blue-snake-racing-tutorial', '1'); } catch (e) {}
+    showTutorial(3500);
+  } else dismissTutorial();
 }
 function updateTitleRecord() {
   elTRecord.innerHTML = '최고 점수 <b>' + G.best.score.toLocaleString() + '</b> · 최고 별 <b>★ ' + G.best.stars + '</b>';
@@ -128,6 +168,7 @@ function showOnly(name) {
   const inGame = name !== 'title';
   elHud.classList.toggle('hide', !inGame);
   elControls.classList.toggle('hide', !inGame || name === 'over' || name === 'clear');
+  if (name !== null) dismissTutorial();
 }
 function showToast(text, small, ms) {
   elToast.textContent = text;
@@ -256,6 +297,7 @@ function startRun() {
   elSpeedFx.style.opacity = '0';
   flash('#c9f0ff', 0.85, 0.45);
   showToast('STAGE 1 · ' + STAGES[0].name + ' 출발!', false, 1600);
+  maybeShowTutorial();
   SFX.start();
   lastT = performance.now();
 }
@@ -369,7 +411,12 @@ function doSlide() {
 function moveLane(dir) {
   if (G.state !== 'playing' || G.camTarget === 1) return;
   const nl = clamp(G.lane + dir, -1, 1);
-  if (nl !== G.lane) { G.lane = nl; SFX.click(); }
+  if (nl !== G.lane) { G.lane = nl; SFX.click(); laneFlash(nl); }
+}
+function setLaneTo(lane) {
+  if (G.state !== 'playing' || G.camTarget === 1) return;
+  if (lane === G.lane) { laneFlash(lane); return; }
+  G.lane = lane; SFX.click(); laneFlash(lane);
 }
 function activateBoost() {
   if (G.state !== 'playing') return;
@@ -773,32 +820,57 @@ function initInput() {
   press(elCamBtn, toggleCam);
   press($('#btnJump'), doJump);
   press($('#btnSlide'), doSlide);
-  press($('#btnLeft'), () => moveLane(-1));
-  press($('#btnRight'), () => moveLane(1));
   press(elBoostBtn, activateBoost);
 
-  // swipe gestures on the play area
+  // ---- 놀이 영역 제스처 (2.5D): 탭=3구역 레인 직접 이동 · 좌우 드래그=레인 스크럽 · 위/아래 스와이프=점프/슬라이드
   let sw = null;
+  const laneFromX = (clientX) => {
+    const r = frameEl.getBoundingClientRect();
+    const f = clamp((clientX - r.left) / Math.max(1, r.width), 0, 0.999);
+    return f < 1 / 3 ? -1 : (f < 2 / 3 ? 0 : 1);
+  };
   frameEl.addEventListener('pointerdown', e => {
     if (G.state !== 'playing') { sw = null; return; }
+    dismissTutorial();
     if (e.target && e.target.closest && e.target.closest('button')) { sw = null; return; }
-    sw = { x: e.clientX, y: e.clientY, used: false, id: e.pointerId };
+    const fr = frameEl.getBoundingClientRect();
+    const hudR = elHud.getBoundingClientRect();
+    const ctrlR = elControls.getBoundingClientRect();
+    // 탭·좌우 스크럽은 상단 HUD 와 하단 조작 버튼 영역을 뺀 놀이 영역에서만
+    const inPlay = e.clientY >= hudR.bottom - 2 && e.clientY <= ((ctrlR.height ? ctrlR.top : fr.bottom) + 2);
+    sw = { x: e.clientX, y: e.clientY, id: e.pointerId, mode: null, inPlay };
   });
   frameEl.addEventListener('pointermove', e => {
-    if (!sw || sw.used || e.pointerId !== sw.id) return;
+    if (!sw || e.pointerId !== sw.id) return;
     const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
-    if (Math.hypot(dx, dy) < 26) return;
-    sw.used = true;
-    if (Math.abs(dx) > Math.abs(dy) * 1.15) { if (G.camTarget === 0) moveLane(dx > 0 ? 1 : -1); }
-    else if (dy < 0) doJump(); else doSlide();
+    if (!sw.mode) {
+      if (Math.hypot(dx, dy) < 14) return;
+      if (Math.abs(dx) > Math.abs(dy) * 1.05) {
+        sw.mode = 'scrub';
+        if (sw.inPlay) setLaneTo(laneFromX(e.clientX));   // 드래그 즉시 손가락 위치의 레인으로 스르륵
+      } else {
+        sw.mode = 'swipe';
+        if (dy < 0) doJump(); else doSlide();
+      }
+      return;
+    }
+    if (sw.mode === 'scrub' && sw.inPlay) {
+      const l = laneFromX(e.clientX);
+      if (l !== G.lane) setLaneTo(l);
+    }
   });
-  const endSw = e => { if (sw && e.pointerId === sw.id) sw = null; };
+  const endSw = e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    if (!sw.mode && sw.inPlay) setLaneTo(laneFromX(e.clientX));   // 짧은 탭 → 그 구역 레인으로 즉시 이동
+    sw = null;
+  };
   frameEl.addEventListener('pointerup', endSw);
-  frameEl.addEventListener('pointercancel', endSw);
+  frameEl.addEventListener('pointercancel', e => { if (sw && e.pointerId === sw.id) sw = null; });
 
-  // keyboard
+  // keyboard — 전역(window) 리스너: 캔버스 포커스 없이도 즉시 동작
   window.addEventListener('keydown', e => {
     const c = e.code;
+    if (G.state === 'playing') dismissTutorial();
     if (c === 'KeyC') { e.preventDefault(); toggleCam(); return; }
     if (c === 'KeyM') { toggleMute(); return; }
     if (c === 'Escape' || c === 'KeyP') { e.preventDefault(); togglePause(); return; }
@@ -865,8 +937,8 @@ function init() {
 // debug handle (used by automated verification, harmless for players)
 window.__snakeRacing = {
   G, STAGES, camera, renderer, scene, CAM25, CAM2D, startRun, goTitle, toggleCam, togglePause, pauseGame, resumeGame,
-  doJump, doSlide, moveLane, activateBoost, onStageChange, selectMode, gameOver, completeRun,
-  decorSetTheme, applyTheme, BGM, SFX, stageLen, stageSpeedBase,
+  doJump, doSlide, moveLane, setLaneTo, laneFlash, showTutorial, dismissTutorial, activateBoost, onStageChange, selectMode, gameOver, completeRun,
+  spawnItem, decorSetTheme, applyTheme, BGM, SFX, stageLen, stageSpeedBase,
   tryEnterFullscreen, tryExitFullscreen, toggleFullscreen, isFullscreen,
   get items() { return items; },
   get finaleFx() {

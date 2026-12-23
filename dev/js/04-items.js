@@ -43,13 +43,13 @@ const archMat = new THREE.MeshLambertMaterial({ color: 0xf2dcb0 });
 // sprite obstacle table: w = world width, bottom = height of the sprite's bottom edge above the ground
 // (aspect = cropped texture width / height — keeps the collision box on the visible shape)
 const SPR_OBS = {
-  ob_rock:        { w: 1.24, asp: 248 / 260, bottom: 0 },
-  ob_boulder:     { w: 1.49, asp: 158 / 122, bottom: 0 },
-  ob_stump:       { w: 1.62, asp: 211 / 137, bottom: 0 },
-  ob_cactus:      { w: 0.93, asp: 173 / 246, bottom: 0 },
-  ob_desert_rock: { w: 1.52, asp: 227 / 176, bottom: 0 },
-  ob_meteor:      { w: 2.00, asp: 230 / 119, bottom: 1.04 },
-  ob_firemeteor:  { w: 1.90, asp: 276 / 213, bottom: 1.02 }
+  ob_rock:        { w: 1.605, asp: 321 / 274, bottom: -0.050 },
+  ob_boulder:     { w: 1.698, asp: 180 / 142, bottom: -0.094 },
+  ob_stump:       { w: 1.774, asp: 231 / 157, bottom: -0.077 },
+  ob_cactus:      { w: 1.043, asp: 194 / 266, bottom: -0.054 },
+  ob_desert_rock: { w: 1.841, asp: 275 / 204, bottom: -0.067 },
+  ob_meteor:      { w: 2.157, asp: 248 / 137, bottom: 0.953 },
+  ob_firemeteor:  { w: 2.272, asp: 330 / 239, bottom: 0.951 }
 };
 
 const BUILDERS = {
