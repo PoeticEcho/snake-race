@@ -36,7 +36,7 @@
     </div>
     <div class="hud-sub">
       <div class="hearts" id="hearts"></div>
-      <div class="best"><span class="st">★</span><span id="bestStars">0</span></div>
+      <div class="best"><img class="st" src="./assets/hud_star.webp" alt="별"><span id="bestStars">0</span></div>
       <div class="stage-chip" id="stageChip">STAGE 1 · 낮</div>
     </div>
     <div class="stage-track" id="stageTrack"></div>
@@ -117,8 +117,11 @@
   <!-- ================= CLEAR ================= -->
   <div id="clear" class="overlay hide">
     <div class="ov-card">
-      <div class="ov-emoji">🎉</div>
-      <div class="ov-title">여행 완주!</div>
+      <div class="ov-hero">
+        <img class="ov-hero-art" src="./assets/ending_snake.webp" alt="여행 완주 일러스트">
+        <img class="ov-hero-mascot" src="./assets/mascot_loop.gif" alt="">
+        <div class="ov-hero-pill">여행 완주!</div>
+      </div>
       <div class="ov-score"><span>점수</span><b id="clearScore">0</b></div>
       <div class="ov-row">
         <div><span>모은 별</span><b id="clearStars">0</b></div>

@@ -39,25 +39,21 @@ const elFloaties = $('#floaties');
 const elTRecord = $('#tRecord'), elTPath = $('#tPath');
 
 // ---------------------------------------------------------------- UI builders
-const HEART_PATH = 'M16 28.2C15.2 27.5 2 19.2 2 10 2 5 6.1 1.4 10.7 1.4c2.6 0 4.6 1.3 5.3 3 .7-1.7 2.7-3 5.3-3C25.9 1.4 30 5 30 10c0 9.2-13.2 17.5-14 18.2z';
+const HUD_HEART_RED = './assets/hud_heart_red.webp';
+const HUD_HEART_GRAY = './assets/hud_heart_gray.webp';
 function buildHearts() {
   elHearts.innerHTML = '';
   for (let i = 0; i < 3; i++) {
-    elHearts.insertAdjacentHTML('beforeend',
-      '<svg viewBox="0 0 32 29"><path d="' + HEART_PATH + '" fill="#ff3d63" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/>' +
-      '<ellipse cx="10.5" cy="9" rx="3.2" ry="2" fill="rgba(255,255,255,.6)" transform="rotate(-25 10.5 9)"/></svg>');
+    elHearts.insertAdjacentHTML('beforeend', '<img class="heart" src="' + HUD_HEART_RED + '" alt="생명">');
   }
 }
 function updateHearts() {
-  const svgs = elHearts.children;
-  for (let i = 0; i < svgs.length; i++) {
-    const svg = svgs[i];
+  const imgs = elHearts.children;
+  for (let i = 0; i < imgs.length; i++) {
     const on = i < G.hearts;
-    const p = svg.querySelector('path');
-    p.setAttribute('fill', on ? '#ff3d63' : '#3b4770');
-    p.setAttribute('stroke', on ? '#fff' : 'rgba(255,255,255,.55)');
-    const hl = svg.querySelector('ellipse');
-    if (hl) hl.style.display = on ? '' : 'none';
+    const src = on ? HUD_HEART_RED : HUD_HEART_GRAY;
+    if (imgs[i].getAttribute('src') !== src) imgs[i].setAttribute('src', src);
+    imgs[i].classList.toggle('off', !on);
   }
 }
 function initGauge() {
@@ -238,6 +234,7 @@ function resetRun() {
 
 function startRun() {
   SFX.ensure(); SFX.click();
+  BGM.setLevel(0.38); BGM.start();      // first user gesture → background music starts (autoplay policy safe)
   resetRun();
   G.state = 'playing';
   showOnly(null);
@@ -250,6 +247,7 @@ function startRun() {
 
 function goTitle() {
   clearItems();
+  BGM.setLevel(0.30);
   G.boostT = 0; G.boostGauge = 0; G.invuln = 0; G.sliding = 0; G.slideVis = 0; G.py = 0; G.vy = 0; G.onGround = true;
   G.camTarget = 0; G.camT = 0; G.zScale = 1;
   G.stageVisual = 0; G.stageVisualPrev = 0; G.themeT = 1; G.stage = 0;
@@ -274,12 +272,14 @@ function goTitle() {
 function pauseGame() {
   if (G.state !== 'playing') return;
   G.state = 'paused';
+  BGM.pause();
   showOnly('pause');
   SFX.click();
 }
 function resumeGame() {
   if (G.state !== 'paused') return;
   G.state = 'playing';
+  BGM.resume();
   showOnly(null);
   lastT = performance.now();
   SFX.click();
@@ -298,6 +298,7 @@ function saveBest() {
 }
 function gameOver() {
   G.state = 'over';
+  BGM.setLevel(0.22);
   const rec = saveBest();
   $('#overScore').textContent = Math.floor(G.score).toLocaleString();
   $('#overStars').textContent = G.stars;
@@ -312,6 +313,7 @@ function gameOver() {
 function completeRun() {
   G.score += 3000;
   G.state = 'clear';
+  BGM.setLevel(0.26);
   const rec = saveBest();
   $('#clearScore').textContent = Math.floor(G.score).toLocaleString();
   $('#clearStars').textContent = G.stars;
@@ -657,6 +659,8 @@ function frame(now) {
   updateParts(dt);
   updateSnake(dt);
   updateCamera(dt);
+  applySkyCamScale(G.camT);
+  BGM.update(dt);
   renderer.render(scene, camera);
 }
 
@@ -770,9 +774,9 @@ function init() {
 
 // debug handle (used by automated verification, harmless for players)
 window.__snakeRacing = {
-  G, STAGES, camera, CAM25, CAM2D, startRun, goTitle, toggleCam, togglePause, pauseGame, resumeGame,
+  G, STAGES, camera, renderer, scene, CAM25, CAM2D, startRun, goTitle, toggleCam, togglePause, pauseGame, resumeGame,
   doJump, doSlide, moveLane, activateBoost, onStageChange, selectMode, gameOver, completeRun,
-  decorSetTheme, applyTheme,
+  decorSetTheme, applyTheme, BGM, SFX,
   get items() { return items; }
 };
 

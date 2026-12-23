@@ -137,18 +137,34 @@ scene.add(curbGroup);
 // ---------------------------------------------------------------- sky props (camera children = painted sky)
 const HALO_TEX = makeHaloTex();
 const skyProps = {};
-function regSky(name, group, px, py, pz) {
-  group.position.set(px, py, pz);
-  group.visible = false;
-  camera.add(group);
-  const mats = [], base = [];
+const skyExtras = [];
+function collectSkyMats(group) {
+  const mats = [], base = [], texs = [];
   group.traverse(o => {
     if (o.material) {
       const ms = Array.isArray(o.material) ? o.material : [o.material];
-      ms.forEach(m => { m.transparent = true; m.fog = false; m.depthWrite = false; mats.push(m); base.push(m.opacity == null ? 1 : m.opacity); });
+      ms.forEach(m => {
+        m.transparent = true; m.fog = false; m.depthWrite = false;
+        mats.push(m); base.push(m.opacity == null ? 1 : m.opacity);
+        if (m.map) texs.push(m.map);
+      });
     }
   });
-  skyProps[name] = { group, mats, base };
+  return { mats, base, texs };
+}
+function regSky(name, group, px, py, pz) {
+  group.position.set(px, py, pz);
+  group.userData.basePos = new THREE.Vector3(px, py, pz);
+  group.visible = false;
+  camera.add(group);
+  skyProps[name] = Object.assign({ group }, collectSkyMats(group));
+}
+function regSkyExtra(group, px, py, pz) {
+  group.position.set(px, py, pz);
+  group.userData.basePos = new THREE.Vector3(px, py, pz);
+  group.visible = false;
+  camera.add(group);
+  skyExtras.push(Object.assign({ group }, collectSkyMats(group)));
 }
 function makeHaloTex() {
   return makeCanvas(128, 128, (g, w, h) => {
@@ -159,107 +175,132 @@ function makeHaloTex() {
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
   });
 }
-function makeBandTex(cols, spot) {
-  return makeCanvas(256, 128, (g, w, h) => {
-    const bh = h / cols.length;
-    for (let i = 0; i < cols.length; i++) { g.fillStyle = cols[i]; g.fillRect(0, Math.floor(i * bh) - 1, w, Math.ceil(bh) + 2); }
-    for (let i = 0; i < 46; i++) {
-      g.fillStyle = 'rgba(255,255,255,' + (Math.random() * 0.14).toFixed(2) + ')';
-      g.fillRect(0, Math.random() * h, w, rand(1, 3));
-    }
-    if (spot) {
-      g.fillStyle = spot;
-      g.beginPath(); g.ellipse(w * 0.68, h * 0.62, 30, 16, 0, 0, TAU); g.fill();
-      g.fillStyle = 'rgba(255,255,255,.16)';
-      g.beginPath(); g.ellipse(w * 0.68, h * 0.6, 22, 8, 0, 0, TAU); g.fill();
-    }
-  });
+
+// ---------------------------------------------------------------- illustrated assets (./assets — relative so GitHub Pages /snake-race/ works too)
+const ASSET_DIR = './assets/';
+const TEX = {};
+const TINTED_BG = {};
+const _texLoader = new THREE.TextureLoader();
+function loadTex(file, onReady) {
+  let t = TEX[file];
+  if (t) return t;
+  t = _texLoader.load(ASSET_DIR + file, () => { if (onReady) onReady(t); applyTheme(); });
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  TEX[file] = t;
+  return t;
 }
-function makeEarthTex() {
-  return makeCanvas(128, 64, (g, w, h) => {
-    g.fillStyle = '#2f86ff'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#4fd063';
-    for (const p of [[24, 26, 16, 11], [58, 40, 13, 9], [92, 22, 18, 10], [106, 46, 10, 7]]) {
-      g.beginPath(); g.ellipse(p[0], p[1], p[2], p[3], rand(0, 1), 0, TAU); g.fill();
-    }
-    g.fillStyle = 'rgba(255,255,255,.75)';
-    for (const p of [[40, 14, 16, 4], [80, 52, 18, 4]]) { g.beginPath(); g.ellipse(p[0], p[1], p[2], p[3], 0, 0, TAU); g.fill(); }
-  });
+function texReady(t) { return !!(t && t.image && t.image.width); }
+function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function hexA(h, a) { const c = hexRgb(h); return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
+// blend a planet tone over the space backdrop (multiply tint + warm glow rising from the horizon)
+function makeTintedBackdrop(img, tint) {
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0);
+  g.globalCompositeOperation = 'multiply';
+  g.globalAlpha = 0.45;
+  g.fillStyle = tint; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-over';
+  g.globalAlpha = 1;
+  const grd = g.createLinearGradient(0, c.height * 0.05, 0, c.height * 0.62);
+  grd.addColorStop(0, hexA(tint, 0));
+  grd.addColorStop(0.45, hexA(tint, 0.16));
+  grd.addColorStop(1, hexA(tint, 0.40));
+  g.fillStyle = grd; g.fillRect(0, 0, c.width, c.height);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+loadTex('bg_space.webp', t => {
+  for (const st of STAGES) if (st.bgTint) TINTED_BG[st.bgTint] = makeTintedBackdrop(t.image, st.bgTint);
+});
+for (const st of STAGES) if (st.bg && st.bg !== 'bg_space.webp') loadTex(st.bg);
+
+// far backdrop plane attached to the camera: shows the illustrated sky above the 3D horizon
+const BG_D = 120, BG_H = 150, BG_ASPECT = 540 / 960;
+const BG_W = BG_H * BG_ASPECT;
+const BG_HORIZON_Y = BG_D * (4.85 / 17.8);   // 2.5D view: camera looks 15.2° down, horizon rises this far on the plane
+const BG_ROW_HORIZON = 0.47;                  // image row of the illustrated landscape horizon
+const BG_TOP_Y = BG_HORIZON_Y + BG_ROW_HORIZON * BG_H;
+const BG_CENTER_Y = BG_TOP_Y - BG_H / 2;
+const bgGeoU = new THREE.PlaneGeometry(1, 1);
+function makeBackdropPlane(order) {
+  const mat = new THREE.MeshBasicMaterial({ map: null, transparent: true, opacity: 0, depthWrite: false, fog: false });
+  const mesh = new THREE.Mesh(bgGeoU, mat);
+  mesh.scale.set(BG_W, BG_H, 1);
+  mesh.position.set(0, BG_CENTER_Y, -BG_D);
+  mesh.renderOrder = order;
+  mesh.visible = false;
+  camera.add(mesh);
+  return mesh;
+}
+const bgPlaneA = makeBackdropPlane(-20), bgPlaneB = makeBackdropPlane(-19);
+function backdropTex(idx) {
+  const st = STAGES[idx];
+  if (!st) return null;
+  if (st.bgTint) return TINTED_BG[st.bgTint] || null;
+  const t = st.bg ? TEX[st.bg] : null;
+  return texReady(t) ? t : null;
+}
+function setBackdropPlane(mesh, tex, op) {
+  if (!tex || op <= 0.004) { mesh.visible = false; return; }
+  if (mesh.material.map !== tex) { mesh.material.map = tex; mesh.material.needsUpdate = true; }
+  mesh.material.opacity = op;
+  mesh.visible = true;
 }
 
 function buildSkyProps() {
-  const halo = HALO_TEX;
   const glow = (color, size, op) => {
-    const m = new THREE.SpriteMaterial({ map: halo, color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    const m = new THREE.SpriteMaterial({ map: HALO_TEX, color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
     const sp = new THREE.Sprite(m); sp.scale.setScalar(size); return sp;
   };
-  const ball = (mat, r) => { const m = new THREE.Mesh(GEO.sph, mat); m.scale.setScalar(r); return m; };
+  // illustrated planet sprite (./assets) with a soft halo behind it
+  const planet = (file, aspect, height, glowColor, glowSize, glowOp, opacity) => {
+    const g = new THREE.Group();
+    if (glowSize > 0) g.add(glow(glowColor, glowSize, glowOp));
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: loadTex(file), transparent: true, opacity: opacity == null ? 1 : opacity, depthWrite: false, fog: false }));
+    sp.scale.set(height * aspect, height, 1);
+    g.add(sp);
+    return g;
+  };
 
-  { // sun — day / sea / mountain
-    const g = new THREE.Group();
-    const sunTex = makeCanvas(128, 128, (cx, w, h) => {
-      const gr = cx.createRadialGradient(w * 0.42, h * 0.4, 4, w / 2, h / 2, w * 0.55);
-      gr.addColorStop(0, '#fffbe0'); gr.addColorStop(0.45, '#ffe066'); gr.addColorStop(1, '#ffb02e');
-      cx.fillStyle = gr; cx.fillRect(0, 0, w, h);
-    });
-    g.add(ball(new THREE.MeshBasicMaterial({ map: sunTex }), 1.3));
-    g.add(glow(0xffc84a, 4.6, 0.55));
-    regSky('sun', g, 3.8, 6.4, -30);
+  // ---- main celestial for stages 5~10 (우주 + 행성): draft illustrations replace the procedural balls ----
+  // screen centre ≈ x 0.45 / y 0.22 in the 2.5D view — the open nebula strip between bg_space's own planets
+  regSky('saturn',  planet('pl_saturn.webp',  240 / 168, 4.3, 0xffe08a, 11, 0.30), -0.8, 10.0, -30);
+  regSky('mercury', planet('pl_mercury.webp', 236 / 240, 4.4, 0xffe6c8, 8.5, 0.28), -0.8, 10.0, -30);
+  regSky('venus',   planet('pl_venus.webp',   240 / 239, 4.6, 0xffb347, 10, 0.42), -0.8, 10.0, -30);
+  regSky('earth',   planet('pl_earth.webp',   240 / 239, 4.9, 0x8fd4ff, 8.5, 0.40), -0.8, 10.0, -30);
+  regSky('mars',    planet('pl_mars.webp',    238 / 240, 4.4, 0xff9a70, 8, 0.30), -0.8, 10.0, -30);
+  regSky('jupiter', planet('pl_jupiter.webp', 200 / 203, 5.4, 0xffc98e, 13, 0.26), -0.8, 10.5, -32);
+
+  // ---- small distant planet props (space + planet stages only): 천왕성·해왕성·명왕성 (토성은 우주 스테이지의 주인공) ----
+  regSkyExtra(planet('pl_uranus.webp',  240 / 196, 2.1, 0, 0, 0, 0.92), -5.9, 12.5, -40);
+  regSkyExtra(planet('pl_neptune.webp', 201 / 240, 2.1, 0, 0, 0, 0.92),  3.0, 13.2, -40);
+  regSkyExtra(planet('pl_pluto.webp',   226 / 227, 1.3, 0, 0, 0, 0.90),  3.2, 15.1, -40);
+}
+// the sky props are camera children: in the 2D view (fov 50° vs 62°) shrink them by the FOV ratio so
+// they keep the same screen spot and apparent size in both views
+const SKY_CAM_K = Math.tan(25 * Math.PI / 180) / Math.tan(31 * Math.PI / 180);   // ≈ 0.776
+function applySkyCamScale(camT) {
+  const k = lerp(1, SKY_CAM_K, camT);
+  for (const key in skyProps) {
+    const g = skyProps[key].group, b = g.userData.basePos;
+    g.position.set(b.x * k, b.y * k, b.z);
+    g.scale.setScalar(k);
   }
-  { // moon — night
-    const g = new THREE.Group();
-    g.add(ball(new THREE.MeshBasicMaterial({ color: 0xfff3c8 }), 1.45));
-    const c1 = ball(new THREE.MeshBasicMaterial({ color: 0xead8a4 }), 0.34); c1.position.set(-0.42, 0.32, 1.2); g.add(c1);
-    const c2 = ball(new THREE.MeshBasicMaterial({ color: 0xead8a4 }), 0.22); c2.position.set(0.4, -0.32, 1.3); g.add(c2);
-    g.add(glow(0xfff0b0, 6.5, 0.42));
-    regSky('moon', g, -3.8, 6.9, -30);
-  }
-  { // ringed planet — space
-    const g = new THREE.Group();
-    g.add(ball(new THREE.MeshBasicMaterial({ map: makeBandTex(['#7b4fe0', '#a47bff', '#5b33c4', '#8f63f0', '#6a3fd8']) }), 2.3));
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.18, 6, 30), new THREE.MeshBasicMaterial({ color: 0xffe08a }));
-    ring.rotation.x = 1.2; ring.rotation.z = 0.3; ring.scale.set(1, 1, 0.4); g.add(ring);
-    const m2 = ball(new THREE.MeshBasicMaterial({ color: 0x7fe9ff }), 0.55); m2.position.set(-3.1, 2.2, -3); g.add(m2);
-    g.add(glow(0x8f63ff, 11, 0.35));
-    regSky('space', g, 4.1, 8.5, -33);
-  }
-  { // big sun — mercury
-    const g = new THREE.Group();
-    g.add(ball(new THREE.MeshBasicMaterial({ color: 0xfff7d0 }), 2.3));
-    g.add(glow(0xfff2b8, 11, 0.85));
-    regSky('bigSun', g, -3.0, 7.2, -34);
-  }
-  { // hazy golden sun — venus
-    const g = new THREE.Group();
-    g.add(ball(new THREE.MeshBasicMaterial({ color: 0xffe0a0 }), 1.9));
-    g.add(glow(0xffc060, 10, 0.75));
-    regSky('venus', g, 3.2, 7.1, -32);
-  }
-  { // small earth + sun — earth
-    const g = new THREE.Group();
-    g.add(ball(new THREE.MeshBasicMaterial({ map: makeEarthTex() }), 1.35));
-    g.add(glow(0x9fd8ff, 6, 0.5));
-    const sun = ball(new THREE.MeshBasicMaterial({ color: 0xfff5b0 }), 0.95); sun.position.set(-3.8, 1.2, -2); g.add(sun);
-    regSky('earth', g, 2.9, 6.6, -30);
-  }
-  { // two small moons — mars
-    const g = new THREE.Group();
-    g.add(ball(new THREE.MeshBasicMaterial({ color: 0xffd0b0 }), 0.68));
-    const m2 = ball(new THREE.MeshBasicMaterial({ color: 0xf2b48c }), 0.38); m2.position.set(-3.6, 0.9, -2); g.add(m2);
-    g.add(glow(0xffb080, 5.5, 0.3));
-    regSky('mars', g, 2.7, 6.7, -30);
-  }
-  { // giant striped jupiter + ring — jupiter
-    const g = new THREE.Group();
-    g.add(ball(new THREE.MeshBasicMaterial({ map: makeBandTex(['#d9a066', '#f2cf9a', '#b3703f', '#f6dcb0', '#c9884f', '#e8b87e', '#a25c33', '#f2d4a2'], '#c8573c') }), 3.5));
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(4.9, 0.17, 6, 30), new THREE.MeshBasicMaterial({ color: 0xffe2b8 }));
-    ring.rotation.x = 1.22; ring.rotation.z = 0.25; ring.scale.set(1, 1, 0.35); g.add(ring);
-    const m2 = ball(new THREE.MeshBasicMaterial({ color: 0xffe2b8 }), 0.34); m2.position.set(-4.2, 2.8, -4); g.add(m2);
-    g.add(glow(0xffc98e, 13, 0.25));
-    regSky('jupiter', g, 5.0, 8.8, -37);
+  for (const ex of skyExtras) {
+    const g = ex.group, b = g.userData.basePos;
+    g.position.set(b.x * k, b.y * k, b.z);
+    g.scale.setScalar(k);
+    // the small distant props are composed for the 2.5D sky; hide them in the 2D side view
+    g.visible = (ex.op || 0) > 0.02 && camT < 0.45;
   }
 }
 buildSkyProps();
+applySkyCamScale(0);
 
 // stars (camera-child dome)
 const starGeo = new THREE.BufferGeometry();
@@ -551,13 +592,34 @@ function applyTheme() {
   curbMat.color.setHex(numMix(A.curb, B.curb, t));
   skyEl.style.background = 'linear-gradient(180deg,' + strMix(A.sky[0], B.sky[0], t) + ' 0%,' + strMix(A.sky[1], B.sky[1], t) + ' 46%,' + strMix(A.sky[2], B.sky[2], t) + ' 100%)';
   starMat.opacity = lerp(A.starOp, B.starOp, t);
+
+  // illustrated backdrop (crossfade between the previous and the new stage)
+  const bgA = backdropTex(G.stageVisualPrev), bgB = backdropTex(G.stageVisual);
+  if (bgA && bgA === bgB) {
+    setBackdropPlane(bgPlaneA, bgA, 1);
+    setBackdropPlane(bgPlaneB, null, 0);
+  } else {
+    setBackdropPlane(bgPlaneA, bgA, 1 - t);
+    setBackdropPlane(bgPlaneB, bgB, t);
+  }
+
+  // illustrated planet celestials (stage 5~10)
   for (const k in skyProps) {
     const p = skyProps[k];
     let op = 0;
     if (A.skyProp === B.skyProp) op = (k === A.skyProp) ? 1 : 0;
     else if (k === A.skyProp) op = 1 - t;
     else if (k === B.skyProp) op = t;
+    if (op > 0 && !p.texs.every(texReady)) op = 0;
     p.group.visible = op > 0.02;
     for (let i = 0; i < p.mats.length; i++) p.mats[i].opacity = p.base[i] * op;
+  }
+  // distant planet props — only in space / planet stages
+  const eo = lerp(A.spaceArt || 0, B.spaceArt || 0, t);
+  for (const ex of skyExtras) {
+    const op = (eo > 0 && ex.texs.every(texReady)) ? eo : 0;
+    ex.op = op;
+    ex.group.visible = op > 0.02;
+    for (let i = 0; i < ex.mats.length; i++) ex.mats[i].opacity = ex.base[i] * op;
   }
 }

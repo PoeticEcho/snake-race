@@ -37,13 +37,20 @@ const starGeoU = makeStarGeo();
 const starMatGold = new THREE.MeshLambertMaterial({ color: 0xffd23a, emissive: 0x7a4800 });
 const starHaloMat = new THREE.SpriteMaterial({ map: HALO_TEX, color: 0xffe066, transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
 
-// ---- obstacle materials
-const crystalMat1 = new THREE.MeshLambertMaterial({ color: 0x6fe0ff, emissive: 0x1c6a8a });
-const crystalMat2 = new THREE.MeshLambertMaterial({ color: 0xd08bff, emissive: 0x56207a });
+// ---- obstacle materials / illustrated sprite obstacles (./assets)
 const archMat = new THREE.MeshLambertMaterial({ color: 0xf2dcb0 });
-const meteorMat1 = new THREE.MeshLambertMaterial({ color: 0x5f5870 });
-const meteorMat2 = new THREE.MeshLambertMaterial({ color: 0x48425c });
-const meteorRingMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+
+// sprite obstacle table: w = world width, bottom = height of the sprite's bottom edge above the ground
+// (aspect = cropped texture width / height — keeps the collision box on the visible shape)
+const SPR_OBS = {
+  ob_rock:        { w: 1.24, asp: 248 / 260, bottom: 0 },
+  ob_boulder:     { w: 1.49, asp: 158 / 122, bottom: 0 },
+  ob_stump:       { w: 1.62, asp: 211 / 137, bottom: 0 },
+  ob_cactus:      { w: 0.93, asp: 173 / 246, bottom: 0 },
+  ob_desert_rock: { w: 1.52, asp: 227 / 176, bottom: 0 },
+  ob_meteor:      { w: 2.00, asp: 230 / 119, bottom: 1.04 },
+  ob_firemeteor:  { w: 1.90, asp: 276 / 213, bottom: 1.02 }
+};
 
 const BUILDERS = {
   coin() {
@@ -63,47 +70,6 @@ const BUILDERS = {
     g.add(inner); g.userData.inner = inner;
     return g;
   },
-  rock() {
-    const g = new THREE.Group();
-    const a = addMesh(g, GEO.dode, 0x8f8e98, 0, 0.56, 0, 0.95, 0.74, 0.85); a.rotation.set(0.35, 0.6, 0.2);
-    const b = addMesh(g, GEO.dode, 0x767a88, 0.66, 0.26, 0.1, 0.45, 0.36, 0.42); b.rotation.set(0.4, 0.2, 0.5);
-    const c = addMesh(g, GEO.dode, 0x767a88, -0.62, 0.2, 0.18, 0.34, 0.28, 0.34); c.rotation.set(0.1, 1.1, 0.3);
-    return g;
-  },
-  cactus() {
-    const g = new THREE.Group();
-    const C1 = 0x3ba863, C2 = 0x2c8f52;
-    addMesh(g, GEO.cyl, C1, 0, 0.6, 0, 0.3, 1.2, 0.3);
-    addMesh(g, GEO.sph, C1, 0, 1.2, 0, 0.3, 0.26, 0.3);
-    const a1 = addMesh(g, GEO.cyl, C2, -0.46, 0.72, 0, 0.17, 0.62, 0.17); a1.rotation.z = -0.5;
-    addMesh(g, GEO.sph, C2, -0.66, 0.92, 0, 0.18, 0.22, 0.18);
-    const a2 = addMesh(g, GEO.cyl, C2, 0.48, 0.95, 0, 0.17, 0.55, 0.17); a2.rotation.z = 0.55;
-    addMesh(g, GEO.sph, C2, 0.66, 1.14, 0, 0.17, 0.2, 0.17);
-    addMesh(g, GEO.sph, 0xff7fa8, 0, 1.46, 0, 0.12, 0.1, 0.12);
-    return g;
-  },
-  coral() {
-    const g = new THREE.Group();
-    const C1 = 0xff7d9b, C2 = 0xffb15c;
-    addMesh(g, GEO.sph, 0xd8b98a, 0, 0.05, 0, 0.78, 0.1, 0.66);
-    const parts = [[0, 0.55, 0, 0.17, 1.1, 0, C1], [-0.36, 0.42, 0.05, 0.14, 0.85, 0.5, C2],
-      [0.4, 0.45, -0.05, 0.14, 0.9, -0.55, C1], [0.1, 0.36, 0.3, 0.12, 0.7, -0.25, C2]];
-    for (const p of parts) {
-      const m = addMesh(g, GEO.cyl, p[6], p[0], p[1], p[2], p[3], p[4], p[3]); m.rotation.z = p[5];
-      addMesh(g, GEO.sph, p[6], p[0] - Math.sin(p[5]) * p[4] * 0.5, p[1] + Math.cos(p[5]) * p[4] * 0.5, p[2], p[3] * 1.2);
-    }
-    return g;
-  },
-  crystal() {
-    const g = new THREE.Group();
-    const mk = (mat, x, y, z, sx, sy, rz) => { const m = new THREE.Mesh(GEO.octa, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sx); m.rotation.z = rz; g.add(m); };
-    mk(crystalMat1, 0, 0.64, 0, 0.4, 0.95, 0.05);
-    mk(crystalMat2, 0.42, 0.44, 0.08, 0.28, 0.68, -0.25);
-    mk(crystalMat2, -0.4, 0.38, -0.05, 0.25, 0.58, 0.28);
-    mk(crystalMat1, 0.1, 0.3, 0.32, 0.2, 0.45, -0.1);
-    addMesh(g, GEO.sph, 0x5a4a8a, 0, 0.06, 0, 0.7, 0.12, 0.62);
-    return g;
-  },
   arch() {
     const g = new THREE.Group();
     const arc = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.23, 10, 26, Math.PI), archMat);
@@ -114,34 +80,36 @@ const BUILDERS = {
     addMesh(g, GEO.sph, 0x8fe6ff, -0.7, 1.42, 0, 0.11, 0.16, 0.11, { basic: true });
     addMesh(g, GEO.sph, 0x8fe6ff, 0.7, 1.42, 0, 0.11, 0.16, 0.11, { basic: true });
     return g;
-  },
-  meteor() {
-    const g = new THREE.Group();
-    const a = new THREE.Mesh(GEO.dode, meteorMat1); a.position.set(0, 2.0, 0); a.scale.set(0.88, 0.7, 0.78); a.rotation.set(0.3, 0.5, 0.2); g.add(a);
-    const b = new THREE.Mesh(GEO.dode, meteorMat2); b.position.set(0.5, 1.68, 0.12); b.scale.set(0.48, 0.4, 0.44); b.rotation.set(0.7, 0.2, 0.4); g.add(b);
-    const c = new THREE.Mesh(GEO.dode, meteorMat2); c.position.set(-0.48, 1.75, -0.1); c.scale.set(0.36, 0.3, 0.34); g.add(c);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.075, 6, 24), meteorRingMat);
-    ring.rotation.x = Math.PI / 2; ring.position.y = 1.5; g.add(ring);
-    addMesh(g, GEO.sph, 0xffc04d, -0.7, 1.38, 0.1, 0.07, 0.09, 0.07, { basic: true });
-    addMesh(g, GEO.sph, 0xffc04d, 0.72, 1.34, -0.1, 0.06, 0.08, 0.06, { basic: true });
-    addMesh(g, GEO.sph, 0xffc04d, 0.1, 1.3, 0.3, 0.06, 0.08, 0.06, { basic: true });
-    return g;
   }
 };
+for (const k in SPR_OBS) {
+  const def = SPR_OBS[k];
+  BUILDERS[k] = function () {
+    const g = new THREE.Group();
+    const h = def.w / def.asp;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: loadTex(k + '.webp'), transparent: true, alphaTest: 0.04, fog: true }));
+    sp.scale.set(def.w, h, 1);
+    sp.position.set(0, def.bottom + h / 2, 0);
+    g.add(sp);
+    return g;
+  };
+}
 const OBS_INFO = {
-  rock: { hitW: 0.95, top: 1.10, bottom: 0 },
-  cactus: { hitW: 0.85, top: 1.26, bottom: 0 },
-  coral: { hitW: 0.95, top: 1.20, bottom: 0 },
-  crystal: { hitW: 0.92, top: 1.18, bottom: 0 },
-  arch: { hitW: 1.08, top: 1.78, bottom: 1.02 },
-  meteor: { hitW: 1.00, top: 2.40, bottom: 1.02 }
+  ob_rock:        { hitW: 0.82, top: 1.30, bottom: 0 },
+  ob_boulder:     { hitW: 0.90, top: 1.15, bottom: 0 },
+  ob_stump:       { hitW: 0.95, top: 1.05, bottom: 0 },
+  ob_cactus:      { hitW: 0.70, top: 1.32, bottom: 0 },
+  ob_desert_rock: { hitW: 0.93, top: 1.18, bottom: 0 },
+  ob_meteor:      { hitW: 1.00, top: 2.08, bottom: 1.04 },
+  ob_firemeteor:  { hitW: 0.95, top: 2.49, bottom: 1.02 },
+  arch:           { hitW: 1.08, top: 1.78, bottom: 1.02 }
 };
 
 const items = [];
-const pools = { coin: [], star: [], rock: [], cactus: [], coral: [], crystal: [], arch: [], meteor: [] };
+const pools = { coin: [], star: [], arch: [] };
 
 function acquire(kind) {
-  const p = pools[kind];
+  const p = pools[kind] || (pools[kind] = []);
   let g = p.pop();
   if (!g) { g = BUILDERS[kind](); scene.add(g); }
   g.visible = true;
@@ -167,7 +135,7 @@ function spawnItem(op, distAt) {
   if (isCollect) {
     it.hitW = kind === 'coin' ? 1.15 : 1.3;
   } else {
-    const info = OBS_INFO[kind] || OBS_INFO.rock;
+    const info = OBS_INFO[kind] || OBS_INFO.ob_rock;
     it.hitW = info.hitW; it.top = info.top; it.bottom = info.bottom;
   }
   it.group = acquire(kind);
@@ -191,7 +159,7 @@ function genPattern() {
   const lanes = is2d ? [0] : [-1, 0, 1];
   const diff = difficulty();
   const th = STAGES[G.stage];
-  const lowV = th.low, airV = th.air;
+  const lowV = pick(th.low), airV = pick(th.air);
   const ops = [];
   let len = 4;
 
@@ -312,8 +280,8 @@ function rethemeItemsFar(idx) {
     const z = G.dist - it.distAt;
     if (z > -16) continue;
     const oldKind = it.kind;
-    const isAir = (OBS_INFO[oldKind].bottom > 0);
-    const nk = isAir ? th.air : th.low;
+    const isAir = (it.bottom > 0);
+    const nk = isAir ? pick(th.air) : pick(th.low);
     if (nk === oldKind) continue;
     releaseItem(it);
     it.kind = nk;
@@ -365,7 +333,7 @@ function updateItems(dt) {
         inner.scale.setScalar(collectScale);
       }
     } else {
-      g.position.set(it.x, it.kind === 'meteor' ? Math.sin(it.t * 2.2 + it.phase) * 0.08 : 0, z * zs);
+      g.position.set(it.x, it.bottom > 0 ? Math.sin(it.t * 2.2 + it.phase) * 0.08 : 0, z * zs);
       if (it.kind === 'arch') { g.rotation.y = e * Math.PI / 2; g.scale.set(archSpan, 1, 1); }
       else { g.scale.set(1, 1, obsDepth); }
     }

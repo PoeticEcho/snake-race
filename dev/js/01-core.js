@@ -47,70 +47,72 @@ const BASE_PAL = {
 };
 function pal(o) { return Object.assign({}, BASE_PAL, o || {}); }
 
+// bg: ./assets backdrop (540x960 illustrated sky), bgTint: planet tone blended over bg_space,
+// skyProp: main illustrated celestial sprite, spaceArt: show the distant planet props (stages 5~10)
 const STAGES = [
   { name: '낮', icon: '☀️',
     sky: ['#2f9bff', '#8fd9ff', '#ecfcff'], fog: 0xc6edff, ground: 0x74d45c, road: 0xf7e1ae, curb: 0xffd76a,
-    hemiSky: 0xffffff, hemiGround: 0x9ee386, dir: 0xfff6dd, starOp: 0, skyProp: 'sun',
+    hemiSky: 0xffffff, hemiGround: 0x9ee386, dir: 0xfff6dd, starOp: 0, skyProp: null, bg: 'bg_day.webp',
     decor: ['tree', 'tree', 'bush', 'bush', 'flower', 'flower', 'cloud', 'cloud'],
-    low: 'rock', air: 'arch', pal: pal({}) },
+    low: ['ob_rock', 'ob_boulder', 'ob_stump'], air: ['arch'], pal: pal({}) },
   { name: '밤', icon: '🌙',
     sky: ['#060b2c', '#132159', '#3d5098'], fog: 0x22306a, ground: 0x2a4a7c, road: 0x5b6ca8, curb: 0x93a6e8,
-    hemiSky: 0xa9bdff, hemiGround: 0x3a4f8e, dir: 0xcdd8ff, starOp: 1, skyProp: 'moon',
+    hemiSky: 0xa9bdff, hemiGround: 0x3a4f8e, dir: 0xcdd8ff, starOp: 1, skyProp: null, bg: 'bg_night.webp',
     decor: ['tree', 'tree', 'pine', 'lamp', 'lamp', 'bush', 'cloud'],
-    low: 'rock', air: 'arch',
+    low: ['ob_rock', 'ob_stump', 'ob_boulder'], air: ['arch'],
     pal: pal({ trunk: 0x4a3d56, leaf1: 0x2e6c66, leaf2: 0x22504f, pine1: 0x2b5e66, pine2: 0x1e464e,
       rock: 0x6a7190, rock2: 0x525978, cloud: 0x8597c9, pole: 0x7783ad, lampGlow: 0xffe58a }) },
   { name: '바다', icon: '🌊',
     sky: ['#1fa6ff', '#79e0ff', '#dffaff'], fog: 0xa6ebff, ground: 0x2d9be6, road: 0xffe6b8, curb: 0xffb37a,
-    hemiSky: 0xffffff, hemiGround: 0x63c7f2, dir: 0xfff6dd, starOp: 0, skyProp: 'sun',
+    hemiSky: 0xffffff, hemiGround: 0x63c7f2, dir: 0xfff6dd, starOp: 0, skyProp: null, bg: 'bg_sea.webp',
     decor: ['palm', 'palm', 'wave', 'wave', 'wave', 'buoy', 'buoy', 'rock', 'cloud'],
-    low: 'coral', air: 'arch',
+    low: ['ob_desert_rock', 'ob_rock'], air: ['arch'],
     pal: pal({ trunk: 0xa8743f, leaf1: 0x3fc46b, leaf2: 0x2a9d55, rock: 0xd8b98a, rock2: 0xb99a70,
       sand: 0xffe3aa, wave: 0x9be9ff, wave2: 0xffffff }) },
   { name: '산', icon: '⛰️',
     sky: ['#6db8e8', '#b4e0f2', '#eef8f4'], fog: 0xcfe7e0, ground: 0x4ea16c, road: 0xd3bd92, curb: 0xb4d78a,
-    hemiSky: 0xffffff, hemiGround: 0x8cc9a2, dir: 0xfff8e6, starOp: 0, skyProp: 'sun',
+    hemiSky: 0xffffff, hemiGround: 0x8cc9a2, dir: 0xfff8e6, starOp: 0, skyProp: null, bg: 'bg_mountain.webp',
     decor: ['pine', 'pine', 'pine', 'mountain', 'mountain', 'rock', 'rock', 'bush', 'cloud'],
-    low: 'rock', air: 'arch',
+    low: ['ob_boulder', 'ob_rock', 'ob_stump'], air: ['arch'],
     pal: pal({ trunk: 0x7a5636, pine1: 0x2f8a63, pine2: 0x236d50, mount1: 0x7d9bb5, mount2: 0x5f7f9d,
       snow: 0xffffff, rock: 0x99928a, rock2: 0x7c7d86, leaf1: 0x4fb066, leaf2: 0x368c4f }) },
   { name: '우주', icon: '🌌',
     sky: ['#07021f', '#1e0f52', '#52279b'], fog: 0x2a1462, ground: 0x2a1766, road: 0x8a5cff, curb: 0xd0b3ff,
-    hemiSky: 0xb9a6ff, hemiGround: 0x4b2ea0, dir: 0xe8dcff, starOp: 1, skyProp: 'space',
+    hemiSky: 0xb9a6ff, hemiGround: 0x4b2ea0, dir: 0xe8dcff, starOp: 1, skyProp: 'saturn', bg: 'bg_space.webp', spaceArt: 1,
     decor: ['planet', 'planet', 'planetMini', 'asteroid', 'asteroid', 'crystal', 'crystal'],
-    low: 'crystal', air: 'meteor',
+    low: ['ob_boulder', 'ob_desert_rock'], air: ['ob_meteor', 'ob_firemeteor'],
     pal: pal({ planet1: 0x9a6bff, planet2: 0x5d35cc, ring: 0xffe08a, rock: 0x6e5aa8, rock2: 0x4c3b80,
       crystal: 0x7fe9ff, crystal2: 0xd08bff }) },
   { name: '수성', icon: '🪨',
     sky: ['#05050c', '#1d1a1a', '#5c4c3e'], fog: 0x4a3d33, ground: 0x8f857a, road: 0xbfb1a0, curb: 0xe6d6bd,
-    hemiSky: 0xffe9d0, hemiGround: 0x6a5c4e, dir: 0xfff1d8, starOp: 0.7, skyProp: 'bigSun',
+    hemiSky: 0xffe9d0, hemiGround: 0x6a5c4e, dir: 0xfff1d8, starOp: 0.7, skyProp: 'mercury', bg: 'bg_space.webp', bgTint: '#b2a08c', spaceArt: 1,
     decor: ['crater', 'crater', 'rock', 'rock', 'rock', 'asteroid', 'mountain'],
-    low: 'rock', air: 'meteor',
+    low: ['ob_rock', 'ob_boulder', 'ob_desert_rock'], air: ['ob_meteor', 'ob_firemeteor'],
     pal: pal({ rock: 0x9a8f84, rock2: 0x7c7268, mount1: 0x8b8076, mount2: 0x6b6158, snow: 0xcfc3b4 }) },
   { name: '금성', icon: '🟡',
     sky: ['#5e2606', '#c4651a', '#ffcf7a'], fog: 0xe89a45, ground: 0xc8792c, road: 0xffd27e, curb: 0xffe7a8,
-    hemiSky: 0xffe2b0, hemiGround: 0x9c5c24, dir: 0xffe9c4, starOp: 0, skyProp: 'venus',
+    hemiSky: 0xffe2b0, hemiGround: 0x9c5c24, dir: 0xffe9c4, starOp: 0, skyProp: 'venus', bg: 'bg_space.webp', bgTint: '#ffaa46', spaceArt: 1,
     decor: ['volcano', 'volcano', 'crystal', 'crystal', 'rock', 'rock', 'cloud'],
-    low: 'crystal', air: 'meteor',
+    low: ['ob_desert_rock', 'ob_boulder', 'ob_cactus'], air: ['ob_meteor', 'ob_firemeteor'],
     pal: pal({ mount1: 0xb3642a, mount2: 0x8a4a1f, glow: 0xffb300, crystal: 0xffd76a, crystal2: 0xff9f3f,
       rock: 0xd18a3f, rock2: 0xa9692c, cloud: 0xffd58a }) },
   { name: '지구', icon: '🌍',
     sky: ['#2a86ff', '#7ccbff', '#e6faff'], fog: 0xb2e4ff, ground: 0x58c151, road: 0xf5dfb0, curb: 0xffd76a,
-    hemiSky: 0xffffff, hemiGround: 0x8fe07e, dir: 0xfff7e0, starOp: 0, skyProp: 'earth',
+    hemiSky: 0xffffff, hemiGround: 0x8fe07e, dir: 0xfff7e0, starOp: 0, skyProp: 'earth', bg: 'bg_space.webp', bgTint: '#50b4ff', spaceArt: 1,
     decor: ['tree', 'tree', 'bush', 'flower', 'flower', 'cloud', 'cloud'],
-    low: 'rock', air: 'arch',
+    low: ['ob_rock', 'ob_stump', 'ob_cactus', 'ob_boulder'], air: ['arch'],
     pal: pal({ leaf1: 0x4fd05f, leaf2: 0x2aa64d, flowerA: 0xff88b0, flowerB: 0xffe14a, rock: 0xa8a29a, rock2: 0x8b8e99 }) },
   { name: '화성', icon: '🔴',
     sky: ['#2e0e08', '#8f3a20', '#ec8a5c'], fog: 0xc76a4a, ground: 0xa8452a, road: 0xdd8558, curb: 0xf2b38a,
-    hemiSky: 0xffd2b8, hemiGround: 0x7e3520, dir: 0xffe0c8, starOp: 0.35, skyProp: 'mars',
+    hemiSky: 0xffd2b8, hemiGround: 0x7e3520, dir: 0xffe0c8, starOp: 0.35, skyProp: 'mars', bg: 'bg_space.webp', bgTint: '#e6643c', spaceArt: 1,
     decor: ['rock', 'rock', 'rock', 'crater', 'crater', 'pillar', 'asteroid'],
-    low: 'rock', air: 'meteor',
+    low: ['ob_desert_rock', 'ob_boulder', 'ob_rock'], air: ['ob_meteor', 'ob_firemeteor'],
     pal: pal({ rock: 0xc45a35, rock2: 0x9a3f24, mount1: 0xb54d2c, mount2: 0x8c3720, snow: 0xe58a60 }) },
   { name: '목성', icon: '🪐',
     sky: ['#1f1248', '#6e3f70', '#ffc98e'], fog: 0xcf9478, ground: 0xa9643c, road: 0xffd6a0, curb: 0xffe9c0,
-    hemiSky: 0xffe8cc, hemiGround: 0x8a5230, dir: 0xfff0dc, starOp: 0.4, skyProp: 'jupiter',
+    hemiSky: 0xffe8cc, hemiGround: 0x8a5230, dir: 0xfff0dc, starOp: 0.4, skyProp: 'jupiter', bg: 'bg_space.webp', bgTint: '#f0b478', spaceArt: 1,
     decor: ['cloud', 'cloud', 'rock', 'rock', 'planetMini', 'planetMini', 'pillar', 'pillar'],
-    low: 'crystal', air: 'meteor',
+    low: ['ob_boulder', 'ob_rock', 'ob_desert_rock'], air: ['ob_meteor', 'ob_firemeteor'],
     pal: pal({ cloud: 0xffe2b8, rock: 0xc98550, rock2: 0xa3603a, planet1: 0xd99a5c, planet2: 0xa6633a,
       ring: 0xffe2b8, mount1: 0xc98550, mount2: 0x9a5a35, crystal: 0xffd98a, crystal2: 0xffb05c }) }
 ];
@@ -262,5 +264,40 @@ const SFX = (function () {
       [392, 523.25, 659.25, 783.99].forEach((f, i) =>
         tone({ f0: f, f1: f, dur: 0.16, type: 'triangle', peak: 0.2, delay: i * 0.07 }));
     }
+  };
+})();
+
+// ---------------------------------------------------------------- background music (./assets/bgm.m4a)
+// Starts on the first user gesture (여행 시작! click) so browser autoplay rules are respected.
+// The HUD mute button / M key silences SFX + BGM together; pause pauses the music, over/clear lowers it.
+const BGM = (function () {
+  const audio = new Audio('./assets/bgm.m4a');
+  audio.loop = true;
+  audio.preload = 'auto';
+  audio.volume = 0;
+  let target = 0.38;
+  let cur = 0;
+  let started = false;
+  function play() {
+    const p = audio.play();
+    if (p && p.catch) p.catch(() => {});
+  }
+  function start() {
+    started = true;
+    play();
+  }
+  function pause() { if (started && !audio.paused) audio.pause(); }
+  function resume() { if (started && audio.paused) play(); }
+  function update(dt) {
+    const goal = (started && !audio.paused && !SFX.muted) ? target : 0;
+    cur += (goal - cur) * (1 - Math.exp(-4 * dt));
+    if (goal === 0 && cur < 0.002) cur = 0;
+    audio.volume = clamp(cur, 0, 1);
+  }
+  return {
+    audio, start, pause, resume, update,
+    setLevel(v) { target = v; },
+    get started() { return started; },
+    get target() { return target; }
   };
 })();
