@@ -1,0 +1,781 @@
+// ================================================================ game state
+const G = {
+  state: 'title', mode: 'slow',
+  score: 0, coins: 0, stars: 0, hearts: 3,
+  dist: 0, stage: 0, stageStart: 0, speedBase: 13.6, speed: 13.6,
+  lane: 0, px: 0, py: 0, vy: 0, onGround: true, sliding: 0, slideVis: 0, jumpBuf: 0,
+  boostGauge: 0, boostT: 0, boostTrail: 0,
+  invuln: 0, hitFlash: 0, shake: 0,
+  camTarget: 0, camT: 0, zScale: 1,
+  stageVisual: 0, stageVisualPrev: 0, themeT: 1,
+  time: 0, best: { score: 0, stars: 0 }, firstPat: true
+};
+try {
+  const b = JSON.parse(localStorage.getItem('blue-snake-racing-best') || 'null');
+  if (b && typeof b.score === 'number') G.best = { score: b.score | 0, stars: b.stars | 0 };
+} catch (e) {}
+try {
+  const m = localStorage.getItem('blue-snake-racing-mode');
+  if (m === 'brave' || m === 'slow') G.mode = m;
+} catch (e) {}
+
+let snake = null;
+let titleProps = null, titleDecor = null;
+let frameW = 390, frameH = 844;
+let lastT = performance.now();
+let lastBestStars = -1, lastGaugeN = -1, lastBoostState = '@';
+let flashT = 0, flashDur = 0.3, flashStrength = 0;
+let toastTimer = 0;
+
+// ---------------------------------------------------------------- DOM refs
+const elTitle = $('#title'), elHud = $('#hud'), elControls = $('#controls');
+const elPause = $('#pause'), elOver = $('#over'), elClear = $('#clear');
+const elScore = $('#scoreVal'), elBestStars = $('#bestStars'), elHearts = $('#hearts');
+const elStageChip = $('#stageChip'), elTrack = $('#stageTrack'), elToast = $('#toast');
+const elCamBadge = $('#camBadge'), elCamBtn = $('#btnCam'), elMuteIcon = $('#muteIcon');
+const elGauge = $('#gauge'), elBoostBtn = $('#btnBoost'), elBoostLabel = $('#boostLabel');
+const elLaneRow = $('#laneRow'), elSpeedFx = $('#fx-speed'), elHitFx = $('#fx-hit'), elFlashFx = $('#fx-flash');
+const elFloaties = $('#floaties');
+const elTRecord = $('#tRecord'), elTPath = $('#tPath');
+
+// ---------------------------------------------------------------- UI builders
+const HEART_PATH = 'M16 28.2C15.2 27.5 2 19.2 2 10 2 5 6.1 1.4 10.7 1.4c2.6 0 4.6 1.3 5.3 3 .7-1.7 2.7-3 5.3-3C25.9 1.4 30 5 30 10c0 9.2-13.2 17.5-14 18.2z';
+function buildHearts() {
+  elHearts.innerHTML = '';
+  for (let i = 0; i < 3; i++) {
+    elHearts.insertAdjacentHTML('beforeend',
+      '<svg viewBox="0 0 32 29"><path d="' + HEART_PATH + '" fill="#ff3d63" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/>' +
+      '<ellipse cx="10.5" cy="9" rx="3.2" ry="2" fill="rgba(255,255,255,.6)" transform="rotate(-25 10.5 9)"/></svg>');
+  }
+}
+function updateHearts() {
+  const svgs = elHearts.children;
+  for (let i = 0; i < svgs.length; i++) {
+    const svg = svgs[i];
+    const on = i < G.hearts;
+    const p = svg.querySelector('path');
+    p.setAttribute('fill', on ? '#ff3d63' : '#3b4770');
+    p.setAttribute('stroke', on ? '#fff' : 'rgba(255,255,255,.55)');
+    const hl = svg.querySelector('ellipse');
+    if (hl) hl.style.display = on ? '' : 'none';
+  }
+}
+function initGauge() {
+  let h = '';
+  for (let i = 0; i < 10; i++) h += '<i></i>';
+  elGauge.innerHTML = h;
+}
+function initStageTrack() {
+  let h = '<div class="fill" id="trackFill"></div>';
+  STAGES.forEach((s, i) => {
+    h += '<div class="step" data-i="' + i + '"><span class="dot">' + s.icon + '</span><span class="nm">' + s.name + '</span></div>';
+  });
+  elTrack.innerHTML = h;
+  let p = '';
+  STAGES.forEach(s => {
+    p += '<div class="pstep"><span class="pdot">' + s.icon + '</span><span class="pnm">' + s.name + '</span></div>';
+  });
+  elTPath.innerHTML = p;
+}
+function updateStageUI() {
+  const steps = elTrack.querySelectorAll('.step');
+  steps.forEach((st, i) => {
+    st.classList.toggle('done', i < G.stage);
+    st.classList.toggle('cur', i === G.stage);
+  });
+  const fill = elTrack.querySelector('#trackFill');
+  const w = elTrack.clientWidth;
+  if (fill && w) fill.style.width = ((w - 30) * (G.stage / 9)).toFixed(1) + 'px';
+  elStageChip.textContent = 'STAGE ' + (G.stage + 1) + ' · ' + STAGES[G.stage].name;
+}
+function updateGaugeUI() {
+  const n = Math.round(clamp(G.boostGauge, 0, 100) / 10);
+  if (n !== lastGaugeN) {
+    lastGaugeN = n;
+    const segs = elGauge.children;
+    for (let i = 0; i < segs.length; i++) segs[i].classList.toggle('on', i < n);
+  }
+  const st = G.boostT > 0 ? 'active' : (G.boostGauge >= 100 ? 'ready' : '');
+  if (st !== lastBoostState) {
+    lastBoostState = st;
+    elBoostBtn.classList.toggle('ready', st === 'ready');
+    elBoostBtn.classList.toggle('active', st === 'active');
+    elBoostLabel.textContent = st === 'active' ? '부스트 중!' : (st === 'ready' ? '터치 발동!' : '부스트');
+  }
+  elSpeedFx.style.opacity = G.boostT > 0 ? '0.8' : '0';
+}
+function updateCamUI() {
+  elCamBadge.textContent = G.camTarget === 0 ? '2.5D' : '2D';
+  elLaneRow.classList.toggle('off', G.camTarget === 1);
+}
+function updateTitleRecord() {
+  elTRecord.innerHTML = '최고 점수 <b>' + G.best.score.toLocaleString() + '</b> · 최고 별 <b>★ ' + G.best.stars + '</b>';
+}
+function showOnly(name) {
+  elTitle.classList.toggle('hide', name !== 'title');
+  elPause.classList.toggle('hide', name !== 'pause');
+  elOver.classList.toggle('hide', name !== 'over');
+  elClear.classList.toggle('hide', name !== 'clear');
+  const inGame = name !== 'title';
+  elHud.classList.toggle('hide', !inGame);
+  elControls.classList.toggle('hide', !inGame || name === 'over' || name === 'clear');
+}
+function showToast(text, small, ms) {
+  elToast.textContent = text;
+  elToast.classList.toggle('small', !!small);
+  elToast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => elToast.classList.remove('show'), ms || 1900);
+}
+function flash(color, strength, dur) {
+  elFlashFx.style.background = color;
+  flashStrength = strength; flashDur = dur || 0.35; flashT = flashDur;
+}
+const _v3 = new THREE.Vector3();
+function floaty(x, y, z, text, cls) {
+  _v3.set(x, y, z).project(camera);
+  if (_v3.z > 1) return;
+  const sx = (_v3.x * 0.5 + 0.5) * frameW, sy = (-_v3.y * 0.5 + 0.5) * frameH;
+  const el = document.createElement('div');
+  el.className = 'floaty' + (cls ? ' ' + cls : '');
+  el.textContent = text;
+  el.style.left = sx.toFixed(1) + 'px'; el.style.top = sy.toFixed(1) + 'px';
+  elFloaties.appendChild(el);
+  setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 830);
+}
+// tiny "끼끼!" comic pop beside the snake's head on every jump
+function kiPopup() {
+  _v3.set(G.px, G.py + 3.4, -0.04).project(camera);
+  if (_v3.z > 1) return;
+  const sx = (_v3.x * 0.5 + 0.5) * frameW, sy = (-_v3.y * 0.5 + 0.5) * frameH;
+  const el = document.createElement('div');
+  el.className = 'floaty kikki';
+  el.textContent = '끼끼!';
+  el.style.left = (sx + 46).toFixed(1) + 'px';
+  el.style.top = (sy - 4).toFixed(1) + 'px';
+  elFloaties.appendChild(el);
+  setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 560);
+}
+
+// ---------------------------------------------------------------- title props / decor
+function buildTitleProps() {
+  titleProps = new THREE.Group();
+  const defs = [
+    { kind: 'coin', x: -2.15, y: 1.05, z: 0.6, spin: 2.4, sc: 0.85 },
+    { kind: 'coin', x: 2.3, y: 0.72, z: 0.2, spin: 2.8, sc: 0.85 },
+    { kind: 'coin', x: -1.82, y: 0.36, z: 0.9, spin: 2.2, sc: 0.8 },
+    { kind: 'star', x: 2.1, y: 1.95, z: 0.35, spin: 1.5, sc: 0.85 },
+    { kind: 'star', x: -2.35, y: 2.0, z: 0.0, spin: 1.8, sc: 0.85 }
+  ];
+  for (const d of defs) {
+    const g = BUILDERS[d.kind]();
+    g.position.set(d.x, d.y, d.z);
+    g.scale.setScalar(d.sc || 1);
+    g.userData.y = d.y; g.userData.spin = d.spin;
+    titleProps.add(g);
+  }
+  titleProps.visible = false;
+  scene.add(titleProps);
+
+  titleDecor = new THREE.Group();
+  const P = STAGES[0].pal;
+  const place = (type, x, z, sc, ry) => {
+    const o = DECOR[type](P); o.position.set(x, 0, z); o.scale.setScalar(sc); o.rotation.y = ry || 0; titleDecor.add(o);
+  };
+  place('tree', -3.9, 7.2, 1.08, 0.4);
+  place('tree', 1.4, 11.8, 0.98, 2.4);
+  place('tree', -0.9, 14.5, 0.95, 1.4);
+  place('bush', 2.75, 4.0, 0.9, 0.2);
+  place('bush', -3.6, 3.0, 0.85, 1.2);
+  place('flower', 2.15, 1.5, 1.05, 0.4);
+  place('flower', -2.3, 1.0, 0.9, 1.2);
+  place('flower', 1.45, 4.4, 0.95, 2.0);
+  place('flower', -1.7, 4.0, 0.85, 0.6);
+  const cloud = DECOR.cloud(P); cloud.position.set(-3.4, 6.2, 17); cloud.scale.setScalar(1.5); titleDecor.add(cloud);
+  const cloud2 = DECOR.cloud(P); cloud2.position.set(2.4, 7.8, 19); cloud2.scale.setScalar(1.25); titleDecor.add(cloud2);
+  titleDecor.visible = false;
+  scene.add(titleDecor);
+}
+function setTitleModeVisuals(on) {
+  titleProps.visible = on;
+  titleDecor.visible = on;
+  road.visible = !on;
+  curbGroup.visible = !on;
+  for (const s of decorSlots) if (s.group) s.group.visible = on ? false : true;
+}
+
+// ---------------------------------------------------------------- run lifecycle
+function baseSpeed() { return (G.mode === 'brave' ? 19.5 : 13.6) * (1 + 0.045 * G.stage); }
+
+function resetRun() {
+  G.score = 0; G.scoreInt = -1; G.coins = 0; G.stars = 0; G.hearts = 3;
+  G.dist = 0; G.stage = 0; G.stageStart = 0;
+  G.speedBase = baseSpeed(); G.speed = G.speedBase;
+  G.lane = 0; G.px = 0; G.py = 0; G.vy = 0; G.onGround = true;
+  G.sliding = 0; G.slideVis = 0; G.jumpBuf = 0;
+  G.boostGauge = 0; G.boostT = 0; G.boostTrail = 0;
+  G.invuln = 0; G.shake = 0; G.hitFlash = 0; G.hitFlash = 0;
+  G.camTarget = 0; G.camT = 0; G.zScale = 1;
+  G.stageVisual = 0; G.stageVisualPrev = 0; G.themeT = 1;
+  clearItems();
+  nextPatternDist = 24;
+  G.firstPat = true;
+  applyTheme();
+  decorSetTheme(0, true);
+  setTitleModeVisuals(false);
+  snake.group.scale.set(1, 1, 1);
+  updateHearts();
+  updateCamUI();
+  updateStageUI();
+  lastGaugeN = -1; lastBoostState = '@';
+  updateGaugeUI();
+  lastBestStars = -1;
+  snake.group.position.set(0, 0, 0);
+  snake.group.rotation.set(0, 0, 0);
+  snake.setFlash(0);
+  if (snake.reset) snake.reset();
+}
+
+function startRun() {
+  SFX.ensure(); SFX.click();
+  resetRun();
+  G.state = 'playing';
+  showOnly(null);
+  elSpeedFx.style.opacity = '0';
+  flash('#c9f0ff', 0.85, 0.45);
+  showToast('STAGE 1 · ' + STAGES[0].name + ' 출발!', false, 1600);
+  SFX.start();
+  lastT = performance.now();
+}
+
+function goTitle() {
+  clearItems();
+  G.boostT = 0; G.boostGauge = 0; G.invuln = 0; G.sliding = 0; G.slideVis = 0; G.py = 0; G.vy = 0; G.onGround = true;
+  G.camTarget = 0; G.camT = 0; G.zScale = 1;
+  G.stageVisual = 0; G.stageVisualPrev = 0; G.themeT = 1; G.stage = 0;
+  G.px = 0;
+  applyTheme();
+  decorSetTheme(0, true);
+  setTitleModeVisuals(true);
+  snake.group.position.set(0, 0, 0);
+  snake.group.scale.set(1, 1, 1);
+  snake.setFlash(0);
+  if (snake.reset) snake.reset();
+  G.state = 'title';
+  snapTitleCamera();
+  updateTitleRecord();
+  updateCamUI();
+  updateStageUI();
+  elSpeedFx.style.opacity = '0';
+  showOnly('title');
+  SFX.click();
+}
+
+function pauseGame() {
+  if (G.state !== 'playing') return;
+  G.state = 'paused';
+  showOnly('pause');
+  SFX.click();
+}
+function resumeGame() {
+  if (G.state !== 'paused') return;
+  G.state = 'playing';
+  showOnly(null);
+  lastT = performance.now();
+  SFX.click();
+}
+function togglePause() {
+  if (G.state === 'playing') pauseGame();
+  else if (G.state === 'paused') resumeGame();
+}
+function saveBest() {
+  const sc = Math.floor(G.score);
+  const newScore = sc > G.best.score, newStars = G.stars > G.best.stars;
+  if (newScore) G.best.score = sc;
+  if (newStars) G.best.stars = G.stars;
+  try { localStorage.setItem('blue-snake-racing-best', JSON.stringify(G.best)); } catch (e) {}
+  return { newScore, newStars };
+}
+function gameOver() {
+  G.state = 'over';
+  const rec = saveBest();
+  $('#overScore').textContent = Math.floor(G.score).toLocaleString();
+  $('#overStars').textContent = G.stars;
+  $('#overStage').textContent = (G.stage + 1) + ' / 10';
+  const el = $('#overBest');
+  if (rec.newScore) { el.textContent = '🎉 최고 점수 갱신!'; el.classList.add('big'); }
+  else { el.textContent = '최고 점수까지 ' + Math.max(0, G.best.score - Math.floor(G.score)).toLocaleString() + '점'; el.classList.remove('big'); }
+  showOnly('over');
+  updateTitleRecord();
+  SFX.over();
+}
+function completeRun() {
+  G.score += 3000;
+  G.state = 'clear';
+  const rec = saveBest();
+  $('#clearScore').textContent = Math.floor(G.score).toLocaleString();
+  $('#clearStars').textContent = G.stars;
+  $('#clearCoins').textContent = G.coins;
+  const el = $('#clearBest');
+  if (rec.newScore) { el.textContent = '🎉 최고 점수 갱신!'; el.classList.add('big'); }
+  else { el.textContent = '최고 점수 ' + G.best.score.toLocaleString() + '점'; el.classList.remove('big'); }
+  showOnly('clear');
+  updateTitleRecord();
+  SFX.stage();
+  flash('#fff7c0', 0.7, 0.5);
+}
+
+// ---------------------------------------------------------------- actions
+function doJump() {
+  if (G.state !== 'playing') return;
+  if (G.sliding > 0) G.sliding = 0;
+  if (G.onGround) {
+    G.vy = JUMP_V; G.onGround = false; G.py = 0.001;
+    SFX.jump();
+    kiPopup();
+    burst(G.px, 0.15, 0.25, 0xcfe9ff, 4, 2.2, 0.08);
+  } else {
+    G.jumpBuf = 0.14;
+  }
+}
+function doSlide() {
+  if (G.state !== 'playing') return;
+  if (G.sliding > 0.12) return;
+  G.sliding = 0.62;
+  if (!G.onGround) G.vy = Math.min(G.vy, -16);
+  SFX.slide();
+  burst(G.px, 0.25, 0.45, 0xdff4ff, 5, 2.4, 0.08);
+}
+function moveLane(dir) {
+  if (G.state !== 'playing' || G.camTarget === 1) return;
+  const nl = clamp(G.lane + dir, -1, 1);
+  if (nl !== G.lane) { G.lane = nl; SFX.click(); }
+}
+function activateBoost() {
+  if (G.state !== 'playing') return;
+  if (G.boostT > 0) return;
+  if (G.boostGauge < 100) {
+    showToast('별을 모아 부스트를 채워요! ⚡', 'small', 800);
+    SFX.click();
+    return;
+  }
+  G.boostT = BOOST_DURATION; G.boostGauge = 100;
+  SFX.boost();
+  G.shake = Math.max(G.shake, 0.6);
+  flash('#9fe8ff', 0.45, 0.3);
+  showToast('부스트 발동! ⚡💨', 'small', 900);
+  burst(G.px, 0.8, 0.5, 0x7fe6ff, 14, 5, 0.12);
+  updateGaugeUI();
+}
+function toggleCam() {
+  if (G.state !== 'playing' && G.state !== 'paused') return;
+  G.camTarget = G.camTarget === 0 ? 1 : 0;
+  if (G.camTarget === 1) G.lane = 0;
+  onCameraSwitch(G.camTarget === 1);
+  updateCamUI();
+  SFX.whoosh();
+  showToast(G.camTarget === 1 ? '📷 2D 횡스크롤 뷰' : '📷 2.5D 등 뒤 뷰', 'small', 1100);
+  burst(G.px, 1.0, 0, 0xffffff, 6, 2.6, 0.07);
+}
+function toggleMute() {
+  SFX.ensure();
+  SFX.setMuted(!SFX.muted);
+  elMuteIcon.textContent = SFX.muted ? '🔇' : '🔊';
+  if (!SFX.muted) SFX.click();
+}
+function selectMode(mode) {
+  G.mode = mode;
+  document.querySelectorAll('.mode-card').forEach(c => c.classList.toggle('selected', c.dataset.mode === mode));
+  try { localStorage.setItem('blue-snake-racing-mode', mode); } catch (e) {}
+  SFX.ensure(); SFX.click();
+}
+
+// ---------------------------------------------------------------- item callbacks
+function collectItem(it, i) {
+  const isCoin = it.kind === 'coin';
+  const gz = (G.dist - it.distAt) * G.zScale;
+  const mult = G.boostT > 0 ? 2 : 1;
+  if (isCoin) {
+    G.coins++; G.score += 20 * mult;
+    if (G.boostT <= 0) G.boostGauge = Math.min(100, G.boostGauge + 2);
+    SFX.coin();
+    burst(it.x, it.baseY, gz, 0xffd23a, 5, 3.2, 0.085);
+    floaty(it.x, it.baseY + 0.4, gz, '+' + (20 * mult));
+  } else {
+    G.stars++; G.score += 100 * mult;
+    if (G.boostT <= 0) G.boostGauge = Math.min(100, G.boostGauge + 22);
+    SFX.star();
+    burst(it.x, it.baseY, gz, 0xffe066, 12, 4.5, 0.11);
+    floaty(it.x, it.baseY + 0.55, gz, '+' + (100 * mult) + ' ★', 'big');
+    G.shake = Math.max(G.shake, 0.1);
+  }
+  it.dead = true;
+  releaseItem(it);
+  items.splice(i, 1);
+  updateGaugeUI();
+}
+function hitItem(it, i) {
+  G.hearts--; G.invuln = 1.7; G.shake = 1.0; G.hitFlash = 1;
+  G.hitLog = (G.hitLog || []).slice(-11);
+  G.hitLog.push({ k: it.kind, ln: it.lane, dz: +(G.dist - it.distAt).toFixed(2), py: +G.py.toFixed(2), sl: +G.sliding.toFixed(2), sp: +G.speed.toFixed(1), st: G.stage, cam: G.camTarget, d: +G.dist.toFixed(1) });
+  SFX.hit();
+  burst(it.x, 0.9, 0, 0xff5d6e, 10, 4.5, 0.12);
+  it.dead = true;
+  releaseItem(it);
+  items.splice(i, 1);
+  updateHearts();
+  const hs = elHearts.children;
+  if (hs[G.hearts]) { hs[G.hearts].classList.remove('heart-pop'); void hs[G.hearts].offsetWidth; hs[G.hearts].classList.add('heart-pop'); }
+  if (G.hearts <= 0) { gameOver(); }
+  else { showToast(G.hearts === 1 ? '앗! 생명 1개 남았어요!' : '앗! 부딪혔어요!', 'small', 900); }
+}
+function smashItem(it, i) {
+  burst(it.x, 1.0, 0, 0xffe066, 8, 4.5, 0.11);
+  G.score += 30;
+  it.dead = true;
+  releaseItem(it);
+  items.splice(i, 1);
+  floaty(it.x, 1.3, 0, '+30', 'blue');
+}
+
+// ---------------------------------------------------------------- stage change
+function onStageChange(idx) {
+  G.stageVisualPrev = G.stageVisual; G.stageVisual = idx; G.themeT = 0;
+  applyTheme();
+  decorSetTheme(idx, false);
+  rethemeItemsFar(idx);
+  G.score += 300 * (idx + 1);
+  G.boostGauge = Math.min(100, G.boostGauge + 15);
+  if (idx % 3 === 0) { G.hearts = Math.min(3, G.hearts + 1); updateHearts(); }
+  updateStageUI();
+  showToast('STAGE ' + (idx + 1) + ' · ' + STAGES[idx].name + ' 진입!', false, 2100);
+  SFX.stage();
+  flash('#ffffff', 0.42, 0.35);
+}
+
+// ---------------------------------------------------------------- frame updates
+function updateHudLive() {
+  const si = Math.floor(G.score);
+  if (si !== G.scoreInt) { G.scoreInt = si; elScore.textContent = si.toLocaleString(); }
+  const bs = Math.max(G.best.stars, G.stars);
+  if (bs !== lastBestStars) { lastBestStars = bs; elBestStars.textContent = bs; }
+  updateGaugeUI();
+}
+
+function updatePlay(dt) {
+  // speed & distance
+  const boosting = G.boostT > 0;
+  G.speedBase = (G.mode === 'brave' ? 19.5 : 13.6) * (1 + 0.045 * G.stage);
+  const targetSpeed = G.speedBase * (boosting ? 1.5 : (G.sliding > 0 ? 1.05 : 1));
+  G.speed = damp(G.speed, targetSpeed, 6, dt);
+  G.dist += G.speed * dt;
+
+  // stage progression
+  if (G.dist - G.stageStart >= STAGE_LEN) {
+    if (G.stage >= 9) { completeRun(); return; }
+    G.stageStart += STAGE_LEN;
+    G.stage++;
+    onStageChange(G.stage);
+  }
+
+  // timers
+  if (G.invuln > 0) G.invuln = Math.max(0, G.invuln - dt);
+  if (G.sliding > 0) G.sliding = Math.max(0, G.sliding - dt);
+  G.slideVis = damp(G.slideVis, G.sliding > 0 ? 1 : 0, 24, dt);
+  if (G.boostT > 0) {
+    G.boostT -= dt;
+    if (G.boostT <= 0) { G.boostT = 0; G.boostGauge = 0; lastGaugeN = -1; }
+    else G.boostGauge = 100 * (G.boostT / BOOST_DURATION);
+  }
+  G.jumpBuf = Math.max(0, G.jumpBuf - dt);
+  if (G.shake > 0) G.shake = Math.max(0, G.shake - dt * 3.2);
+  if (G.hitFlash > 0) G.hitFlash = Math.max(0, G.hitFlash - dt * 2.4);
+
+  // jump physics
+  if (!G.onGround) {
+    G.vy -= GRAV * dt;
+    G.py += G.vy * dt;
+    if (G.py <= 0) {
+      G.py = 0; G.vy = 0; G.onGround = true;
+      if (G.jumpBuf > 0) { G.jumpBuf = 0; doJump(); }
+    }
+  }
+
+  // lane x
+  if (G.camTarget === 1) G.lane = 0;
+  const tx = (G.camTarget === 1) ? 0 : LANES[G.lane + 1];
+  G.px = damp(G.px, tx, 13, dt);
+
+  // theme fade
+  if (G.themeT < 1) { G.themeT = Math.min(1, G.themeT + dt / 1.5); applyTheme(); }
+
+  // scrolling textures & decor
+  roadTex.offset.y += (G.speed * dt) / ROAD_TILE;
+  groundTex.offset.y += (G.speed * dt) / GROUND_TILE;
+  updateDecor(dt, G.speed, false);
+
+  // spawn, move, collide
+  spawnUntilAhead();
+  updateItems(dt);
+  collideItems(dt, G.speed);
+  if (G.state !== 'playing') return; // may have ended in collision
+
+  // distance score
+  G.score += G.speed * dt * 2.0 * (boosting ? 2 : 1);
+  updateHudLive();
+
+  // boost trail
+  if (boosting) {
+    G.boostTrail -= dt;
+    if (G.boostTrail <= 0) {
+      G.boostTrail = 0.04;
+      burst(G.px + rand(-0.45, 0.45), G.py + rand(0.25, 1.25), rand(0.35, 0.9), 0x7fe6ff, 1, 1.8, 0.1);
+    }
+  }
+}
+
+function updateTitle(dt) {
+  // animate floating coins & stars beside the snake
+  if (titleProps) {
+    for (let i = 0; i < titleProps.children.length; i++) {
+      const c = titleProps.children[i];
+      c.position.y = c.userData.y + Math.sin(G.time * 2.1 + i * 1.3) * 0.14;
+      const inner = c.userData.inner;
+      if (inner) {
+        inner.rotation.y = Math.sin(G.time * 0.6 + i) * 0.45;
+        inner.rotation.z = G.time * c.userData.spin + i;
+      }
+    }
+  }
+  snake.group.position.set(0, 0.02 + Math.sin(G.time * 2.2) * 0.035, 0);
+  snake.update(dt, { air: 0, slide: 0, boost: 0, turn: Math.sin(G.time * 0.5) * 0.25, speed: 7, title: true });
+  snake.setFlash(0);
+  roadTex.offset.y += (2.4 * dt) / ROAD_TILE;
+  groundTex.offset.y += (2.4 * dt) / GROUND_TILE;
+  updateParts(dt);
+}
+
+function updateSnake(dt) {
+  if (G.state !== 'playing') return;
+  const air = smooth(clamp(G.py / 1.3, 0, 1));
+  const boost = G.boostT > 0 ? clamp(G.boostT / 0.45, 0, 1) : 0;
+  const turn = G.camTarget === 1 ? 0 : clamp((LANES[G.lane + 1] - G.px) * 0.7, -1, 1);
+  snake.group.position.set(G.px, G.py, 0);
+  const e = G.camT;
+  snake.group.scale.set(lerp(1, 1.06, e), 1, lerp(1, 0.78, e));
+  snake.update(dt, { air, slide: G.slideVis, boost, turn, speed: G.speed, title: false, vy: G.vy, onGround: G.onGround });
+}
+
+function updateFx(dt) {
+  if (flashT > 0) {
+    flashT -= dt;
+    const k = Math.max(0, flashT / flashDur);
+    elFlashFx.style.opacity = (flashStrength * k * k).toFixed(3);
+    if (flashT <= 0) elFlashFx.style.opacity = '0';
+  }
+  elHitFx.style.opacity = (G.hitFlash * 0.85).toFixed(3);
+  let f = 0;
+  if (G.state === 'playing' && G.invuln > 0) {
+    f = (Math.sin(G.time * 34) > 0 ? 0.5 : 0.05) + G.hitFlash * 0.25;
+  }
+  snake.setFlash(clamp(f, 0, 0.8));
+}
+
+// ---------------------------------------------------------------- camera
+const _camPos = new THREE.Vector3();
+const camLookCur = new THREE.Vector3(0, 0.2, 0.15);
+let titleCamA = 0.58;
+function snapTitleCamera() {
+  titleCamA = 0.58 + Math.sin(G.time * 0.31) * 0.42;
+  const dist = 15.5;
+  camera.position.set(Math.sin(titleCamA) * dist, 2.3 + Math.sin(G.time * 0.5) * 0.1, -Math.cos(titleCamA) * dist);
+  camLookCur.set(0, 0.42, 0.15);
+  camera.lookAt(camLookCur);
+  camera.fov = 40;
+  camera.updateProjectionMatrix();
+}
+// camera tuning (live-tweakable through window.__snakeRacing for verification)
+const CAM25 = { y: 5.4, z: 9.8, ly: 0.55, lz: -8.0, fov: 62, pxk: 0.3, lxk: 0.2 };
+const CAM2D = { x: 15.5, y: 2.9, ly: 1.2, lz: -0.95, fov: 50, zscale: 0.36 };
+
+function updateCamera(dt) {
+  if (G.state === 'title') {
+    titleCamA = 0.58 + Math.sin(G.time * 0.31) * 0.42;
+    const dist = 15.5;
+    _camPos.set(Math.sin(titleCamA) * dist, 2.3 + Math.sin(G.time * 0.5) * 0.1, -Math.cos(titleCamA) * dist);
+    camera.position.lerp(_camPos, 1 - Math.exp(-2.6 * dt));
+    camLookCur.lerp(_v3.set(0, 0.42, 0.15), 1 - Math.exp(-2.6 * dt));
+    camera.lookAt(camLookCur);
+    if (Math.abs(camera.fov - 40) > 0.05) { camera.fov = damp(camera.fov, 40, 3, dt); camera.updateProjectionMatrix(); }
+    return;
+  }
+  G.camT = damp(G.camT, G.camTarget, 3.6, dt);
+  if (Math.abs(G.camT - G.camTarget) < 0.001) G.camT = G.camTarget;
+  const e = G.camT;
+  const ang = e * Math.PI / 2;
+  const rXZ = lerp(CAM25.z, CAM2D.x, e);
+  const pxOff = G.px;
+  let cx = Math.sin(ang) * rXZ + (1 - e) * pxOff * CAM25.pxk;
+  let cy = lerp(CAM25.y, CAM2D.y, e);
+  const cz = Math.cos(ang) * rXZ;
+  const sh = G.shake;
+  if (sh > 0) { cx += (Math.random() - 0.5) * sh * 0.5; cy += (Math.random() - 0.5) * sh * 0.5; }
+  camera.position.set(cx, Math.max(0.6, cy), cz);
+  const lx = lerp(pxOff * CAM25.lxk, 0, e);
+  const ly = lerp(CAM25.ly, CAM2D.ly, e);
+  const lz = lerp(CAM25.lz, CAM2D.lz, e);
+  camLookCur.set(lx, ly, lz);
+  camera.lookAt(camLookCur);
+  const fv = lerp(CAM25.fov, CAM2D.fov, e);
+  if (Math.abs(camera.fov - fv) > 0.01) { camera.fov = fv; camera.updateProjectionMatrix(); }
+  G.zScale = lerp(1, CAM2D.zscale, e);
+}
+
+// ---------------------------------------------------------------- resize / loop
+function resize() {
+  frameW = frameEl.clientWidth; frameH = frameEl.clientHeight;
+  if (!frameW || !frameH) return;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(frameW, frameH, false);
+  camera.aspect = frameW / frameH;
+  camera.updateProjectionMatrix();
+  if (G.state !== 'title' && G.state !== 'over') updateStageUI();
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = (now - lastT) / 1000;
+  lastT = now;
+  if (!(dt > 0)) dt = 0.016;
+  if (dt > 0.05) dt = 0.05;
+  G.time += dt;
+
+  if (G.state === 'playing') updatePlay(dt);
+  else if (G.state === 'title') updateTitle(dt);
+
+  updateFx(dt);
+  updateParts(dt);
+  updateSnake(dt);
+  updateCamera(dt);
+  renderer.render(scene, camera);
+}
+
+// ---------------------------------------------------------------- input
+function initInput() {
+  $('#btnStart').addEventListener('click', startRun);
+  document.querySelectorAll('.mode-card').forEach(c => c.addEventListener('click', () => selectMode(c.dataset.mode)));
+  $('#btnResume').addEventListener('click', resumeGame);
+  $('#btnRestartFromPause').addEventListener('click', startRun);
+  $('#btnHomeFromPause').addEventListener('click', goTitle);
+  $('#btnRetry').addEventListener('click', startRun);
+  $('#btnAgain').addEventListener('click', startRun);
+  $('#btnHomeFromOver').addEventListener('click', goTitle);
+  $('#btnHomeFromClear').addEventListener('click', goTitle);
+  $('#btnMute').addEventListener('click', toggleMute);
+  $('#btnPause').addEventListener('click', pauseGame);
+
+  const press = (el, fn) => {
+    if (!el) return;
+    el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(); });
+  };
+  press(elCamBtn, toggleCam);
+  press($('#btnJump'), doJump);
+  press($('#btnSlide'), doSlide);
+  press($('#btnLeft'), () => moveLane(-1));
+  press($('#btnRight'), () => moveLane(1));
+  press(elBoostBtn, activateBoost);
+
+  // swipe gestures on the play area
+  let sw = null;
+  frameEl.addEventListener('pointerdown', e => {
+    if (G.state !== 'playing') { sw = null; return; }
+    if (e.target && e.target.closest && e.target.closest('button')) { sw = null; return; }
+    sw = { x: e.clientX, y: e.clientY, used: false, id: e.pointerId };
+  });
+  frameEl.addEventListener('pointermove', e => {
+    if (!sw || sw.used || e.pointerId !== sw.id) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if (Math.hypot(dx, dy) < 26) return;
+    sw.used = true;
+    if (Math.abs(dx) > Math.abs(dy) * 1.15) { if (G.camTarget === 0) moveLane(dx > 0 ? 1 : -1); }
+    else if (dy < 0) doJump(); else doSlide();
+  });
+  const endSw = e => { if (sw && e.pointerId === sw.id) sw = null; };
+  frameEl.addEventListener('pointerup', endSw);
+  frameEl.addEventListener('pointercancel', endSw);
+
+  // keyboard
+  window.addEventListener('keydown', e => {
+    const c = e.code;
+    if (c === 'KeyC') { e.preventDefault(); toggleCam(); return; }
+    if (c === 'KeyM') { toggleMute(); return; }
+    if (c === 'Escape' || c === 'KeyP') { e.preventDefault(); togglePause(); return; }
+    if (c === 'Enter' || c === 'Space') {
+      if (G.state === 'title') { e.preventDefault(); startRun(); return; }
+      if (G.state === 'over' || G.state === 'clear') { e.preventDefault(); startRun(); return; }
+      if (G.state === 'paused' && c === 'Enter') { e.preventDefault(); resumeGame(); return; }
+    }
+    if (G.state !== 'playing') return;
+    if (e.repeat) return;
+    switch (c) {
+      case 'Space': case 'ArrowUp': case 'KeyW': e.preventDefault(); doJump(); break;
+      case 'ArrowDown': case 'KeyS': e.preventDefault(); doSlide(); break;
+      case 'ArrowLeft': case 'KeyA': e.preventDefault(); moveLane(-1); break;
+      case 'ArrowRight': case 'KeyD': e.preventDefault(); moveLane(1); break;
+      case 'ShiftLeft': case 'ShiftRight': case 'KeyB': e.preventDefault(); activateBoost(); break;
+    }
+  }, { passive: false });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && G.state === 'playing') pauseGame();
+  });
+}
+
+// ---------------------------------------------------------------- boot
+function init() {
+  initStageTrack();
+  buildHearts();
+  initGauge();
+  buildTitleProps();
+
+  snake = buildSnake();
+  scene.add(snake.group);
+
+  resize();
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(frameEl);
+  window.addEventListener('resize', resize);
+
+  initInput();
+  elMuteIcon.textContent = SFX.muted ? '🔇' : '🔊';
+  document.querySelectorAll('.mode-card').forEach(c => c.classList.toggle('selected', c.dataset.mode === G.mode));
+
+  initDecor();
+  G.state = 'title';
+  G.stage = 0; G.stageStart = 0;
+  G.stageVisual = 0; G.stageVisualPrev = 0; G.themeT = 1;
+  applyTheme();
+  decorSetTheme(0, true);
+  setTitleModeVisuals(true);
+  updateHearts();
+  updateCamUI();
+  updateStageUI();
+  updateTitleRecord();
+  showOnly('title');
+  snake.group.position.set(0, 0, 0);
+  snapTitleCamera();
+
+  lastT = performance.now();
+  requestAnimationFrame(frame);
+}
+
+// debug handle (used by automated verification, harmless for players)
+window.__snakeRacing = {
+  G, STAGES, camera, CAM25, CAM2D, startRun, goTitle, toggleCam, togglePause, pauseGame, resumeGame,
+  doJump, doSlide, moveLane, activateBoost, onStageChange, selectMode, gameOver, completeRun,
+  decorSetTheme, applyTheme,
+  get items() { return items; }
+};
+
+init();
+
+})();
