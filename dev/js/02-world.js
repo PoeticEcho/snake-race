@@ -302,18 +302,42 @@ function applySkyCamScale(camT) {
 buildSkyProps();
 applySkyCamScale(0);
 
-// stars (camera-child dome)
+// stars (camera-child dome) — round glowing star-dust sprites instead of square pixels
+const STAR_TEX = makeCanvas(64, 64, (g, w, h) => {
+  const cx = w / 2, cy = h / 2;
+  const gr = g.createRadialGradient(cx, cy, 0, cx, cy, cx);
+  gr.addColorStop(0.00, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.16, 'rgba(255,255,255,0.98)');
+  gr.addColorStop(0.34, 'rgba(255,250,232,0.62)');
+  gr.addColorStop(0.60, 'rgba(198,230,255,0.22)');
+  gr.addColorStop(0.84, 'rgba(160,210,255,0.06)');
+  gr.addColorStop(1.00, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
 const starGeo = new THREE.BufferGeometry();
 {
-  const N = 520, arr = new Float32Array(N * 3);
+  const N = 520, arr = new Float32Array(N * 3), col = new Float32Array(N * 3);
+  const palette = [
+    [1.00, 1.00, 1.00], [1.00, 1.00, 1.00], [1.00, 1.00, 1.00],
+    [0.76, 0.92, 1.00], [0.66, 0.84, 1.00],
+    [1.00, 0.93, 0.74], [0.86, 0.80, 1.00],
+  ];
   for (let i = 0; i < N; i++) {
     arr[i * 3] = rand(-36, 36);
     arr[i * 3 + 1] = rand(-10, 36);
     arr[i * 3 + 2] = rand(-70, -16);
+    const c = palette[(Math.random() * palette.length) | 0];
+    const br = rand(0.72, 1.0);
+    col[i * 3] = c[0] * br; col[i * 3 + 1] = c[1] * br; col[i * 3 + 2] = c[2] * br;
   }
   starGeo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  starGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
 }
-const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 3.0, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+const starMat = new THREE.PointsMaterial({
+  color: 0xffffff, map: STAR_TEX, size: 5.4, sizeAttenuation: false,
+  vertexColors: true, transparent: true, opacity: 0, alphaTest: 0.01,
+  depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
+});
 const stars = new THREE.Points(starGeo, starMat);
 stars.frustumCulled = false;
 camera.add(stars);

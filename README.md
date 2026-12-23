@@ -47,7 +47,15 @@
 | 시점 전환 (2.5D ↔ 2D) | 📷 시점 버튼 | `C` |
 | 일시정지 / 계속 | ⏸ 버튼 | `P`, `Esc` (`Enter`로 계속) |
 | 소리 켜기/끄기 (효과음 + 배경음악) | 🔊 버튼 | `M` |
+| 전체화면 켜기/끄기 | ⛶ 버튼 (타이틀·HUD 우측 상단) | ⛶ 버튼 |
 | 시작 / 다시 하기 | 화면 버튼 | `Enter`, `Space` |
+
+### 전체화면 자동 전환
+
+페이지에 들어가면 전체화면으로 자동 전환되도록 시도합니다. 설치된 PWA·일부 웹뷰에서는 로드 직후 조용히 전체화면으로
+들어가고, 일반 모바일·PC 브라우저는 보안 정책상 사용자 제스처 없는 전체화면을 막으므로 **첫 터치/클릭(타이틀 첫 탭 또는
+`여행 시작!` 버튼) 순간** `requestFullscreen({ navigationUI: 'hide' })`을 자동 호출합니다. iOS Safari처럼 전체화면 API를
+지원하지 않는 브라우저에서는 오류 없이 그냥 무시하며, 언제든 타이틀·HUD 우측 상단의 ⛶ 버튼으로 직접 켜고 끌 수 있습니다.
 
 ## 로컬 실행
 
@@ -61,7 +69,7 @@ python3 -m http.server 8000
 Three.js r160(클래식 빌드)을 CDN(jsDelivr, 실패 시 unpkg)에서 불러오므로 인터넷 연결이 필요합니다.
 그 밖의 외부 요청은 없고, 이미지·음악은 모두 `./assets/...` 상대 경로로 읽습니다(GitHub Pages `/snake-race/`에서도 동작).
 
-## 에셋 (`assets/`, 총 2.09MB — 30개)
+## 에셋 (`assets/`, 총 3.04MB — 35개)
 
 | 파일 | 내용 | 크기 |
 | --- | --- | --- |
@@ -75,15 +83,21 @@ Three.js r160(클래식 빌드)을 CDN(jsDelivr, 실패 시 unpkg)에서 불러�
 | `snake.webp` `snakeMom.webp` | 초안 캐릭터 일러스트 보관용 (게임에서는 3D 스프링 뱀돌이 사용) | 84KB |
 | `bgm.m4a` | 배경음악 「푸른 뱀돌이송」 (AAC-LC 56kbps 스테레오 44.1kHz, 154초, 루프) | 1.12MB |
 | `mascot_loop.gif` `mascot_scene.gif` | 뱀돌이 마스코트 GIF (루프) — `mascot_loop`은 완주 화면 장식, `mascot_scene`은 보관/홍보용 | 561KB |
+| `favicon.png` `icon-180.png` `icon-192.png` `icon-512.png` | 하늘색 파스텔 그라데이션 둥근 배경 + 푸른뱀돌이 앱 아이콘 (64·180·192·512px). 180px는 apple-touch-icon용 꽉 찬 사각형(iOS가 자체 마스킹) | 212KB |
+| `og-image.png` | SNS 공유 카드 (1200×630) — 왼쪽 푸른 초원 → 오른쪽 우주, 캐릭터·토성·지구·황금 별·타이틀·뱃지 | 769KB |
 
 - 일러스트 WebP(25개) 합계는 약 501KB입니다. 초안 HTML에 중복으로 들어 있던 버튼 PNG들은 넣지 않았고,
   스프라이트에서 옆 그림 조각이 섞여 들어온 부분은 잘라내고 투명 여백을 정리했습니다.
+- 캐릭터 아이콘·OG 컷아웃은 정면 푸른뱀돌이 일러스트(흰 배경 → 투명)에서 만들었습니다.
+- `manifest.webmanifest`(저장소 루트)로 PWA로 설치할 수 있습니다(`display: standalone`, `start_url: ./`, 테마 `#3fa9ff`).
 
 ## 폴더 구조
 
 ```
 index.html          단일 파일 게임 (스타일·스크립트·Jua 폰트 부분집합 인라인)
-assets/             배경·행성·장애물·HUD·엔딩 일러스트(WebP), 배경음악(m4a), 마스코트 GIF
+manifest.webmanifest  PWA 매니페스트 (앱 이름·아이콘·테마색)
+assets/             배경·행성·장애물·HUD·엔딩 일러스트(WebP), 배경음악(m4a), 마스코트 GIF,
+                    파비콘·앱 아이콘(PNG), OG 공유 이미지(og-image.png)
 dev/                빌드 소스 (아래 참고)
 ```
 
@@ -117,6 +131,14 @@ python3 dev/build.py
 - **배경음악**은 HTML5 `<audio>`(`./assets/bgm.m4a`, `loop`, 볼륨 0.38)입니다. 첫 사용자 제스처(`여행 시작!`)에서 재생을
   시작하도록 해 브라우저 자동재생 정책을 지키고, 음소거·일시정지·게임오버/완주에 맞춰 프레임 루프에서 볼륨을 부드럽게
   보간합니다.
+- **우주 별가루**: 카메라 자식 `THREE.Points`(520개) 별들에 64×64 방사형 그라데이션 캔버스 텍스처와 별마다 다른
+  색(흰색·하늘·연금·연보라)을 입혀 네모 픽셀이 아닌 둥글고 영롱한 별빛으로 그립니다(`map` + `AdditiveBlending` +
+  `alphaTest: 0.01`, `depthWrite: false`).
+- **전체화면**: 로드 직후 한 번 조용히 `requestFullscreen({ navigationUI: 'hide' })`을 시도(PWA·일부 웹뷰 대응)하고,
+  일반 브라우저에서는 첫 사용자 제스처(포인터다운/클릭)에서 자동 호출합니다. 타이틀·HUD 우측 상단의 ⛶ 버튼으로
+  직접 토글하며 `fullscreenchange` 이벤트로 아이콘·`aria-label`을 갱신합니다.
+- **SEO/OG/PWA**: `dev/template.html` `<head>`에 description·canonical·favicon·apple-touch-icon·manifest·
+  Open Graph·Twitter Card(`summary_large_image`) 메타 태그가 들어 있습니다.
 - 화면은 390×844 모바일 세로 화면 기준으로 맞췄고, `ResizeObserver`로 프레임 크기를 따라갑니다.
 - `window.__snakeRacing`으로 게임 상태·카메라·BGM을 읽고 조작할 수 있는 간단한 핸들이 열려 있습니다(검증·실험용).
 

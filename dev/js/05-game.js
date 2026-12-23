@@ -664,6 +664,50 @@ function frame(now) {
   renderer.render(scene, camera);
 }
 
+// ---------------------------------------------------------------- fullscreen
+// Auto-enter fullscreen: silently attempted on load (works in installed PWAs / some webviews),
+// then retried on the first user gesture (browsers require a gesture for requestFullscreen).
+const FS_ROOT = document.documentElement;
+function fsElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement || null;
+}
+function isFullscreen() { return !!fsElement(); }
+function tryEnterFullscreen() {
+  try {
+    if (isFullscreen()) return;
+    const fn = FS_ROOT.requestFullscreen || FS_ROOT.webkitRequestFullscreen || FS_ROOT.msRequestFullscreen;
+    if (!fn) return;
+    const r = fn.call(FS_ROOT, { navigationUI: 'hide' });
+    if (r && typeof r.catch === 'function') r.catch(() => {});
+  } catch (e) { /* unsupported (e.g. iOS Safari, some webviews) — ignore */ }
+}
+function tryExitFullscreen() {
+  try {
+    const fn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+    if (!fn) return;
+    const r = fn.call(document);
+    if (r && typeof r.catch === 'function') r.catch(() => {});
+  } catch (e) {}
+}
+function toggleFullscreen() { if (isFullscreen()) tryExitFullscreen(); else tryEnterFullscreen(); }
+function updateFullscreenUI() {
+  const on = isFullscreen();
+  document.querySelectorAll('.fs-toggle').forEach(b => {
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.setAttribute('aria-label', on ? '전체화면 끄기' : '전체화면 켜기');
+  });
+}
+let fsAutoPending = true;   // first user gesture after load tries fullscreen once
+function onFirstGestureFullscreen(e) {
+  if (!fsAutoPending) return;
+  if (e && e.target && e.target.closest && e.target.closest('.fs-toggle')) { fsAutoPending = false; return; }
+  if (isFullscreen()) { fsAutoPending = false; return; }
+  tryEnterFullscreen();
+  // pointerdown gets one retry from the paired click of the same gesture, then disarms
+  if (!e || e.type !== 'pointerdown') fsAutoPending = false;
+}
+
 // ---------------------------------------------------------------- input
 function initInput() {
   $('#btnStart').addEventListener('click', startRun);
@@ -677,6 +721,18 @@ function initInput() {
   $('#btnHomeFromClear').addEventListener('click', goTitle);
   $('#btnMute').addEventListener('click', toggleMute);
   $('#btnPause').addEventListener('click', pauseGame);
+
+  // fullscreen toggle buttons + auto-enter on the first gesture
+  document.querySelectorAll('.fs-toggle').forEach(b => b.addEventListener('click', e => {
+    e.preventDefault(); e.stopPropagation(); toggleFullscreen();
+  }));
+  document.addEventListener('fullscreenchange', updateFullscreenUI);
+  document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
+  window.addEventListener('pointerdown', onFirstGestureFullscreen, true);
+  window.addEventListener('click', onFirstGestureFullscreen, true);
+  window.addEventListener('keydown', onFirstGestureFullscreen, true);
+  updateFullscreenUI();
+  tryEnterFullscreen();   // silent attempt on load (PWA / permissive hosts); errors ignored
 
   const press = (el, fn) => {
     if (!el) return;
@@ -777,6 +833,7 @@ window.__snakeRacing = {
   G, STAGES, camera, renderer, scene, CAM25, CAM2D, startRun, goTitle, toggleCam, togglePause, pauseGame, resumeGame,
   doJump, doSlide, moveLane, activateBoost, onStageChange, selectMode, gameOver, completeRun,
   decorSetTheme, applyTheme, BGM, SFX,
+  tryEnterFullscreen, tryExitFullscreen, toggleFullscreen, isFullscreen,
   get items() { return items; }
 };
 
