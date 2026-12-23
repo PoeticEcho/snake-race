@@ -70,6 +70,23 @@ const BUILDERS = {
     g.add(inner); g.userData.inner = inner;
     return g;
   },
+  heart() {
+    // 회복 하트: HUD 하트 스프라이트 + 은은한 글로우 링 (통통 튀며 회전·부유)
+    const g = new THREE.Group();
+    const inner = new THREE.Group();
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: HALO_TEX, color: 0xff5f86, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    halo.scale.set(2.6, 2.6, 1);
+    halo.position.z = -0.18;
+    inner.add(halo);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: loadTex('hud_heart_red.webp'), transparent: true, alphaTest: 0.04, fog: true }));
+    sp.scale.set(1.22, 1.13, 1);
+    inner.add(sp);
+    g.add(inner);
+    g.userData.inner = inner;
+    g.userData.heartSprite = sp;
+    g.userData.halo = halo;
+    return g;
+  },
   arch() {
     const g = new THREE.Group();
     const arc = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.23, 10, 26, Math.PI), archMat);
@@ -106,7 +123,7 @@ const OBS_INFO = {
 };
 
 const items = [];
-const pools = { coin: [], star: [], arch: [] };
+const pools = { coin: [], star: [], heart: [], arch: [] };
 
 function acquire(kind) {
   const p = pools[kind] || (pools[kind] = []);
@@ -124,7 +141,7 @@ function releaseItem(it) {
 }
 function spawnItem(op, distAt) {
   const kind = op.kind;
-  const isCollect = (kind === 'coin' || kind === 'star');
+  const isCollect = (kind === 'coin' || kind === 'star' || kind === 'heart');
   const lane = op.lane || 0;
   const it = {
     kind, type: isCollect ? 'collect' : 'obstacle', lane,
@@ -133,7 +150,7 @@ function spawnItem(op, distAt) {
     hitW: 1, top: 1, bottom: 0, group: null
   };
   if (isCollect) {
-    it.hitW = kind === 'coin' ? 1.15 : 1.3;
+    it.hitW = kind === 'coin' ? 1.15 : (kind === 'heart' ? 1.35 : 1.3);
   } else {
     const info = OBS_INFO[kind] || OBS_INFO.ob_rock;
     it.hitW = info.hitW; it.top = info.top; it.bottom = info.bottom;
@@ -272,6 +289,79 @@ function clearItems() {
   }
 }
 
+// ---------------------------------------------------------------- 회복 하트 (천천히 가기 · 하트 1개일 때만)
+// 이지모드에서 생명이 1개로 남으면 현재 스테이지당 딱 한 번, 장애물 없는 안전한 레인에
+// 낮게 떠 있는 회복 하트를 선물한다. 시간 쿨타임 없음 — 스테이지가 바뀌면 다시 1회 기회.
+const HEART_SPAWN = {
+  aheadMin: 30, aheadMax: 120, step: 3,   // 미리 보이는 거리(장애물 밀집 구간은 넓게 피해 탐색)
+  safeGap: 4.6,                          // 같은 레인 장애물과 최소 간격
+  baseY: 1.0                             // 낮게 떠서 점프 없이도 획득
+};
+let stageHeartSpawned = false;   // 이번 스테이지에서 회복 하트를 이미 줬는지 (스테이지당 최대 1개)
+let heartSpawned = 0;            // 누적 스폰 횟수
+let heartPicked = 0;             // 누적 획득 횟수
+
+function heartItemEligible() {
+  return G.mode === 'slow' && G.hearts === 1;
+}
+function clearHeartItems() {
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].kind === 'heart') { releaseItem(items[i]); items.splice(i, 1); }
+  }
+}
+function resetHeartSpawn() {
+  stageHeartSpawned = false; heartSpawned = 0; heartPicked = 0;
+  clearHeartItems();
+}
+function resetStageHeartSpawn() {
+  stageHeartSpawned = false;
+}
+function heartSpotClear(lane, d, avoidCollect) {
+  const is2d = G.camTarget === 1;
+  const myLane = is2d ? 0 : lane;
+  for (const it of items) {
+    if (it.dead || it.retire > 0) continue;
+    const dz = Math.abs(it.distAt - d);
+    if (it.kind === 'heart') { if (dz < 10) return false; continue; }
+    const itLane = is2d ? 0 : it.lane;
+    if (itLane !== myLane) continue;
+    if (it.type === 'obstacle') {
+      const air = it.bottom > 0;
+      if (dz < HEART_SPAWN.safeGap + (air ? 1.8 : 0.8)) return false;
+    } else if (avoidCollect && dz < 1.6) {
+      return false;   // 가능하면 코인·별과 겹쳐 보이지 않는 자리를 고른다
+    }
+  }
+  return true;
+}
+function findHeartSpot() {
+  const lanes = G.camTarget === 1 ? [0] : shuffle([-1, 0, 1]);
+  // 1차: 장애물도 없고 코인·별과도 겹치지 않는 자리 → 2차: 장애물만 피한 자리
+  for (let pass = 0; pass < 2; pass++) {
+    const avoidCollect = pass === 0;
+    for (let off = HEART_SPAWN.aheadMin; off <= HEART_SPAWN.aheadMax; off += HEART_SPAWN.step) {
+      const d = G.dist + off;
+      for (const lane of lanes) if (heartSpotClear(lane, d, avoidCollect)) return { lane, d };
+    }
+  }
+  return null;
+}
+function trySpawnHeart() {
+  if (G.state !== 'playing' || !heartItemEligible()) return false;
+  for (const it of items) if (it.kind === 'heart' && !it.dead) return false;   // 이미 떠 있으면 중복 스폰 금지
+  const spot = findHeartSpot();
+  if (!spot) return false;
+  spawnItem({ kind: 'heart', lane: spot.lane, d: 0, y: HEART_SPAWN.baseY }, spot.d);
+  heartSpawned++;
+  showToast('생명 하트가 나타났어요! ♥', 'small', 1200);
+  return true;
+}
+function updateHeartSpawn() {
+  if (!heartItemEligible()) { clearHeartItems(); return; }   // 용감한 모드·하트 2개 이상이면 등장하지 않음
+  if (stageHeartSpawned) return;                              // 이번 스테이지는 이미 1개 줬음
+  if (trySpawnHeart()) stageHeartSpawned = true;
+}
+
 // swap the look of far-ahead obstacles when the stage (theme) changes
 function rethemeItemsFar(idx) {
   const th = STAGES[idx];
@@ -324,13 +414,32 @@ function updateItems(dt) {
       continue;
     }
     if (it.type === 'collect') {
-      const bob = Math.sin(it.t * 3 + it.phase) * 0.1;
-      g.position.set(it.x, it.baseY + bob, z * zs);
       const inner = g.userData.inner;
-      if (inner) {
-        inner.rotation.y = e * Math.PI / 2;
-        inner.rotation.z = (it.kind === 'coin' ? it.t * 3.2 : it.t * 1.5) + it.phase;
-        inner.scale.setScalar(collectScale);
+      if (it.kind === 'heart') {
+        // 통통 튀며 빙글빙글 부유하는 회복 하트 — 낮게 떠서 점프 없이도 먹힌다
+        const hop = Math.abs(Math.sin(it.t * 4.2 + it.phase)) * 0.22;
+        g.position.set(it.x, it.baseY + hop, z * zs);
+        if (inner) {
+          const pulse = 1 + Math.sin(it.t * 6.2 + it.phase) * 0.08;
+          inner.scale.setScalar(collectScale * pulse * 1.08);
+          inner.rotation.y = e * Math.PI / 2;
+          const sway = Math.sin(it.t * 3.4 + it.phase) * 0.26;
+          if (g.userData.heartSprite) g.userData.heartSprite.material.rotation = sway;
+          const halo = g.userData.halo;
+          if (halo) {
+            const hs = 2.5 + Math.sin(it.t * 4.4 + it.phase) * 0.35;
+            halo.scale.set(hs, hs, 1);
+            halo.material.opacity = 0.5 + Math.sin(it.t * 5.0 + it.phase) * 0.22;
+          }
+        }
+      } else {
+        const bob = Math.sin(it.t * 3 + it.phase) * 0.1;
+        g.position.set(it.x, it.baseY + bob, z * zs);
+        if (inner) {
+          inner.rotation.y = e * Math.PI / 2;
+          inner.rotation.z = (it.kind === 'coin' ? it.t * 3.2 : it.t * 1.5) + it.phase;
+          inner.scale.setScalar(collectScale);
+        }
       }
     } else {
       g.position.set(it.x, it.bottom > 0 ? Math.sin(it.t * 2.2 + it.phase) * 0.08 : 0, z * zs);
@@ -353,7 +462,10 @@ function collideItems(dt, speed) {
     if (it.type === 'collect') {
       const isCoin = it.kind === 'coin';
       const yc = py + 0.7;
-      if (dx < (isCoin ? 1.15 : 1.3) && Math.abs(yc - it.baseY) < (isCoin ? 1.25 : 1.45)) {
+      // 하트는 조금 더 너그러운 판정(낮게 떠 있어 점프 없이도 획득)
+      const rx = it.kind === 'heart' ? 1.35 : (isCoin ? 1.15 : 1.3);
+      const ry = it.kind === 'heart' ? 1.5 : (isCoin ? 1.25 : 1.45);
+      if (dx < rx && Math.abs(yc - it.baseY) < ry) {
         collectItem(it, i);
       }
     } else {

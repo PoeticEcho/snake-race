@@ -57,9 +57,10 @@ function stopEndingVideo() {
 // ---------------------------------------------------------------- UI builders
 const HUD_HEART_RED = './assets/hud_heart_red.webp';
 const HUD_HEART_GRAY = './assets/hud_heart_gray.webp';
+const MAX_HEARTS = 3;
 function buildHearts() {
   elHearts.innerHTML = '';
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < MAX_HEARTS; i++) {
     elHearts.insertAdjacentHTML('beforeend', '<img class="heart" src="' + HUD_HEART_RED + '" alt="생명">');
   }
 }
@@ -99,6 +100,8 @@ function updateStageUI() {
   const w = elTrack.clientWidth;
   if (fill && w) fill.style.width = ((w - 26) * (G.stage / (STAGES.length - 1))).toFixed(1) + 'px';
   elStageChip.textContent = 'STAGE ' + (G.stage + 1) + ' · ' + STAGES[G.stage].name;
+  // 조작 가이드·레인 탭 설명 문구는 STAGE 1(낮)에서만 (물결 피드백 자체는 모든 스테이지에서 동작)
+  if (typeof frameEl !== 'undefined') frameEl.classList.toggle('guide-lv1', G.stage === 0);
 }
 function updateGaugeUI() {
   const n = Math.round(clamp(G.boostGauge, 0, 100) / 10);
@@ -131,13 +134,15 @@ function laneFlash(lane) {
   clearTimeout(laneFxTimer);
   laneFxTimer = setTimeout(() => { z.classList.remove('on'); }, 360);
 }
-// 최초 1회 조작법 가이드 (?tutorial=1 로 언제든 다시 볼 수 있음)
+// 최초 1회 조작법 가이드 (?tutorial=1 로 언제든 다시 볼 수 있음) — STAGE 1(낮) 전용
 let tutTimer = 0;
 function tutorialForced() {
   try { return /(?:\?|&)tutorial=1\b/.test(location.search); } catch (e) { return false; }
 }
+function tutorialStageOk() { return G.stage === 0; }   // 설명 가이드는 레벨 1(STAGE 1 · 낮)에서만
 function showTutorial(ms) {
   if (!elTutorial) return;
+  if (!tutorialStageOk()) { dismissTutorial(); return; }
   elTutorial.classList.remove('hide');
   elTutorial.setAttribute('aria-hidden', 'false');
   clearTimeout(tutTimer);
@@ -151,6 +156,7 @@ function dismissTutorial() {
   }
 }
 function maybeShowTutorial() {
+  if (!tutorialStageOk()) { dismissTutorial(); return; }
   let seen = false;
   try { seen = localStorage.getItem('blue-snake-racing-tutorial') === '1'; } catch (e) {}
   if (!seen || tutorialForced()) {
@@ -271,6 +277,7 @@ function resetRun() {
   G.neptuneProgress = -1;
   playTap.t = -1e9; playTap.lane = 0;
   clearItems();
+  resetHeartSpawn();
   nextPatternDist = 24;
   G.firstPat = true;
   applyTheme();
@@ -472,6 +479,19 @@ function collectItem(it, i) {
     SFX.coin();
     burst(it.x, it.baseY, gz, 0xffd23a, 5, 3.2, 0.085);
     floaty(it.x, it.baseY + 0.4, gz, '+' + (20 * mult));
+  } else if (it.kind === 'heart') {
+    // 회복 하트: 생명 +1 (최대 3) · 상승 차임 · +♥ 팝업 · 분홍/빨강 하트 파티클
+    const before = G.hearts;
+    G.hearts = Math.min(MAX_HEARTS, G.hearts + 1);
+    heartPicked++;
+    updateHearts();
+    const hs = elHearts.children;
+    if (hs[G.hearts - 1]) { hs[G.hearts - 1].classList.remove('heart-pop'); void hs[G.hearts - 1].offsetWidth; hs[G.hearts - 1].classList.add('heart-pop'); }
+    SFX.heart();
+    heartBurst(it.x, it.baseY + 0.15, gz, 16);
+    burst(it.x, it.baseY + 0.15, gz, 0xff5d86, 10, 4.2, 0.11);
+    floaty(it.x, it.baseY + 0.62, gz, '+♥', 'heart');
+    showToast(G.hearts > before ? '생명 +1 ♥' : '생명 가득! ♥', 'small', 1000);
   } else {
     G.stars++; G.score += 100 * mult;
     if (G.boostT <= 0) G.boostGauge = Math.min(100, G.boostGauge + 22);
@@ -517,7 +537,10 @@ function onStageChange(idx) {
   rethemeItemsFar(idx);
   G.score += 300 * (idx + 1);
   G.boostGauge = Math.min(100, G.boostGauge + 15);
-  if (idx % 3 === 0) { G.hearts = Math.min(3, G.hearts + 1); updateHearts(); }
+  if (idx % 3 === 0) { G.hearts = Math.min(MAX_HEARTS, G.hearts + 1); updateHearts(); }
+  if (G.hearts > 1) clearHeartItems();   // 하트가 2개 이상이 되면 남아 있던 회복 하트는 치운다
+  resetStageHeartSpawn();                // 스테이지당 1개: 새 스테이지에서 다시 한 번 기회
+  if (idx >= 1) dismissTutorial();       // 조작 가이드·레인 탭 안내는 STAGE 1(낮) 전용 — 스테이지 넘어가면 즉시 숨김
   updateStageUI();
   if (idx === STAGES.length - 1) {
     // STAGE 13 (해왕성): 메인 BGM → 48초 「푸른뱀돌이송」 한 번 재생(loop=false)으로 크로스페이드.
@@ -595,6 +618,7 @@ function updatePlay(dt) {
 
   // spawn, move, collide
   spawnUntilAhead();
+  updateHeartSpawn();
   updateItems(dt);
   collideItems(dt, G.speed);
   if (G.state !== 'playing') return; // may have ended in collision
@@ -974,6 +998,11 @@ window.__snakeRacing = {
   doJump, doSlide, moveLane, setLaneTo, laneFlash, showTutorial, dismissTutorial, activateBoost, onStageChange, selectMode, gameOver, completeRun,
   spawnItem, decorSetTheme, applyTheme, BGM, SFX, stageLen, stageSpeedBase,
   tryEnterFullscreen, tryExitFullscreen, toggleFullscreen, isFullscreen,
+  trySpawnHeart, updateHeartSpawn, clearHeartItems, heartItemEligible, updateHearts,
+  get heartInfo() {
+    return { eligible: heartItemEligible(), stageSpawned: stageHeartSpawned, spawned: heartSpawned, picked: heartPicked,
+      onField: items.filter(i => i.kind === 'heart' && !i.dead).map(i => ({ lane: i.lane, distAt: +i.distAt.toFixed(1), z: +(G.dist - i.distAt).toFixed(1), x: +i.x.toFixed(2), y: i.baseY })) };
+  },
   get items() { return items; },
   get finaleFx() {
     return { visible: finale.group.visible, h: +finale.sp.scale.y.toFixed(2), w: +finale.sp.scale.x.toFixed(2),

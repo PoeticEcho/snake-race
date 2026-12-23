@@ -822,6 +822,35 @@ function burst(x, y, z, color, count, spd, size) {
     p.m.scale.setScalar(p.size);
   }
 }
+// 분홍/빨강 하트 모양 파티클 (이지모드 회복 하트 획득 시)
+const HEART_PARTS = [];
+{
+  const heartPartTex = loadTex('hud_heart_red.webp');
+  for (let i = 0; i < 20; i++) {
+    const mat = new THREE.SpriteMaterial({ map: heartPartTex, color: i % 2 ? 0xff9dbb : 0xffffff, transparent: true, depthWrite: false, fog: false });
+    const sp = new THREE.Sprite(mat);
+    sp.visible = false;
+    scene.add(sp);
+    HEART_PARTS.push({ sp, life: 0, max: 0.55, vx: 0, vy: 0, vz: 0, size: 0.24, rot: 0 });
+  }
+}
+let heartPartIdx = 0;
+function heartBurst(x, y, z, count) {
+  count = count || 14;
+  for (let k = 0; k < count; k++) {
+    const p = HEART_PARTS[heartPartIdx]; heartPartIdx = (heartPartIdx + 1) % HEART_PARTS.length;
+    p.sp.visible = true;
+    p.sp.position.set(x + rand(-0.18, 0.18), y + rand(-0.1, 0.1), z);
+    const a = rand(0, TAU), s = rand(0.5, 1.0) * 3.8;
+    p.vx = Math.cos(a) * s; p.vz = Math.sin(a) * s * 0.55; p.vy = rand(0.6, 1.5) * 3.0 + 1.2;
+    p.life = p.max = rand(0.45, 0.7);
+    p.size = rand(0.16, 0.3);
+    p.rot = rand(-1.5, 1.5);
+    p.sp.material.rotation = rand(-0.5, 0.5);
+    p.sp.material.opacity = 1;
+    p.sp.scale.set(p.size, p.size, 1);
+  }
+}
 function updateParts(dt) {
   for (let i = 0; i < PARTS.length; i++) {
     const p = PARTS[i]; if (p.life <= 0) continue;
@@ -832,6 +861,18 @@ function updateParts(dt) {
     const k = p.life / p.max;
     p.m.scale.setScalar(p.size * (0.4 + 0.6 * k));
     p.m.material.opacity = Math.min(1, k * 1.6);
+  }
+  for (let i = 0; i < HEART_PARTS.length; i++) {
+    const p = HEART_PARTS[i]; if (p.life <= 0) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.sp.visible = false; continue; }
+    p.vy -= 7 * dt;
+    p.sp.position.x += p.vx * dt; p.sp.position.y += p.vy * dt; p.sp.position.z += p.vz * dt;
+    p.sp.material.rotation += p.rot * dt;
+    const k = p.life / p.max;
+    const sc = p.size * (0.45 + 0.65 * k);
+    p.sp.scale.set(sc, sc, 1);
+    p.sp.material.opacity = Math.min(1, k * 1.5);
   }
 }
 

@@ -260,6 +260,12 @@ const SFX = (function () {
       ns.forEach((f, i) => tone({ f0: f, f1: f, dur: 0.13, type: 'triangle', peak: 0.2, delay: i * 0.06 }));
       tone({ f0: 2637, f1: 2637, dur: 0.2, type: 'sine', peak: 0.1, delay: 0.24 });
     },
+    heart() {
+      // 생명 회복: 부드럽게 차오르는 상승 차임 (라-도#-미-라)
+      const ns = [880, 1108.73, 1318.51, 1760];
+      ns.forEach((f, i) => tone({ f0: f, f1: f, dur: 0.15, type: 'sine', peak: 0.2, delay: i * 0.055 }));
+      tone({ f0: 2093, f1: 2637, dur: 0.28, type: 'sine', peak: 0.11, delay: 0.22 });
+    },
     jump() {
       // 뱀돌이 보이스: 하이톤 2연속 "끼-끼!" (매번 살짝 다른 피치)
       const r = rand(0.93, 1.08);

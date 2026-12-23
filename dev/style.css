@@ -46,6 +46,8 @@ i,b{font-style:normal;font-weight:400;}
   animation:floatUp .8s ease-out forwards;}
 .floaty.big{font-size:24px;color:#fff27a;}
 .floaty.blue{color:#bfeaff;}
+.floaty.heart{font-size:27px;color:#ff6b8f;-webkit-text-stroke:.8px #8a1735;
+  text-shadow:0 2px 4px rgba(60,0,20,.45),0 0 14px rgba(255,120,150,.85);}
 .floaty.kikki{font-size:16px;color:#fff;letter-spacing:.4px;font-style:normal;
   -webkit-text-stroke:.9px #1c72d6;text-shadow:0 2px 4px rgba(10,50,120,.45);
   animation:kikkiPop .52s ease-out forwards;}
@@ -151,6 +153,8 @@ i,b{font-style:normal;font-weight:400;}
   text-shadow:0 2px 4px rgba(10,40,110,.65);white-space:nowrap;}
 #laneFx .lz.on{opacity:1;}
 #laneFx .lz.on .lz-arr{transform:scale(1.05);}
+/* 레인 탭 설명 문구("왼쪽 레인" 등)는 STAGE 1(낮)에서만 — 물결·화살표 피드백은 모든 스테이지에서 동작 */
+#frame:not(.guide-lv1) #laneFx .lz-tag{display:none;}
 /* 최초 1회 조작법 가이드 */
 .tut{position:absolute;left:12px;right:12px;top:31%;z-index:5;pointer-events:none;
   transition:opacity .45s ease, transform .45s ease;}
