@@ -238,7 +238,9 @@ i,b{font-style:normal;font-weight:400;}
 .ov-emoji{font-size:44px;line-height:1.1;}
 .ov-hero{position:relative;width:100%;height:196px;margin:0 0 6px;border-radius:20px;overflow:hidden;
   box-shadow:0 3px 10px rgba(20,40,110,.35), inset 0 0 0 2px rgba(255,255,255,.55);background:#101a4a;}
+.ov-hero.film{height:auto;aspect-ratio:16/9;}
 .ov-hero-art{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 32%;}
+.ov-hero-video{display:block;width:100%;height:100%;object-fit:cover;background:#0a1230;}
 .ov-hero-mascot{position:absolute;left:5px;top:4px;width:76px;height:auto;filter:drop-shadow(0 2px 4px rgba(0,10,40,.45));}
 .ov-hero-pill{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);white-space:nowrap;
   background:#fff;border-radius:999px;padding:5px 24px 3px;font-size:23px;line-height:1.15;color:#1b5bd0;

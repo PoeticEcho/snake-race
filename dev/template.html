@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#3fa9ff">
-<title>푸른뱀돌이 레이싱 — 2.5D·2D 하이브리드 러너</title>
-<meta name="description" content="푸른뱀돌이와 함께 10개 스테이지를 달리는 2.5D ⇄ 2D 시점 전환 하이브리드 3D 웹 러너. 끼끼! 점프하고 별을 모아 보세요.">
+<title>푸른뱀돌이 레이싱 — 엄마를 찾아가는 귀여운 푸른뱀돌이</title>
+<meta name="description" content="엄마를 찾아가는 귀여운 푸른뱀돌이와 함께 10개 스테이지를 달리는 신나는 여행. 끼끼! 점프하고 별을 모아 엄마를 만나러 가요.">
 <link rel="canonical" href="https://poeticecho.github.io/snake-race/">
 <link rel="icon" type="image/png" href="./assets/favicon.png">
 <link rel="apple-touch-icon" href="./assets/icon-180.png">
@@ -16,16 +16,16 @@
 <meta name="apple-mobile-web-app-title" content="뱀돌이 레이싱">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="푸른뱀돌이 레이싱">
-<meta property="og:title" content="푸른뱀돌이 레이싱 — 2.5D ⇄ 2D 하이브리드 웹 러너">
-<meta property="og:description" content="끼끼! 점프 · 10단계 여행 · 푸른 뱀돌이송. 푸른뱀돌이와 함께 10개 스테이지를 달리는 2.5D ⇄ 2D 시점 전환 하이브리드 3D 웹 러너.">
+<meta property="og:title" content="푸른뱀돌이 레이싱 — 엄마를 찾아가는 귀여운 푸른뱀돌이">
+<meta property="og:description" content="끼끼! 점프 · 10단계 여행 · 푸른뱀돌이송. 엄마를 찾아가는 귀여운 푸른뱀돌이와 함께 떠나는 감동 여행.">
 <meta property="og:url" content="https://poeticecho.github.io/snake-race/">
 <meta property="og:image" content="https://poeticecho.github.io/snake-race/assets/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="푸른뱀돌이 레이싱 — 푸른 초원과 우주를 배경으로 선 푸른뱀돌이">
+<meta property="og:image:alt" content="엄마를 찾아가는 귀여운 푸른뱀돌이 — 푸른 초원과 우주를 배경으로 선 푸른뱀돌이">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="푸른뱀돌이 레이싱 — 2.5D ⇄ 2D 하이브리드 웹 러너">
-<meta name="twitter:description" content="끼끼! 점프 · 10단계 여행 · 푸른 뱀돌이송. 푸른뱀돌이와 함께 10개 스테이지를 달리는 하이브리드 3D 웹 러너.">
+<meta name="twitter:title" content="푸른뱀돌이 레이싱 — 엄마를 찾아가는 귀여운 푸른뱀돌이">
+<meta name="twitter:description" content="끼끼! 점프 · 10단계 여행 · 푸른뱀돌이송. 엄마를 찾아가는 귀여운 푸른뱀돌이와 함께 떠나는 감동 여행.">
 <meta name="twitter:image" content="https://poeticecho.github.io/snake-race/assets/og-image.png">
 <style>__STYLE__</style>
 </head>
@@ -107,7 +107,7 @@
         <span class="logo-line l1"><span class="bg" aria-hidden="true">푸른뱀돌이</span><span class="fg">푸른뱀돌이</span></span>
         <span class="logo-line l2"><span class="bg" aria-hidden="true">레이싱</span><span class="fg">레이싱</span></span>
       </div>
-      <div class="t-sub">📷 2.5D ↔ 2D 시점 전환 하이브리드 러너</div>
+      <div class="t-sub">💙 엄마를 찾아가는 귀여운 푸른뱀돌이</div>
     </div>
     <div class="t-window"></div>
     <div class="t-bottom">
@@ -147,10 +147,9 @@
   <!-- ================= CLEAR ================= -->
   <div id="clear" class="overlay hide">
     <div class="ov-card">
-      <div class="ov-hero">
-        <img class="ov-hero-art" src="./assets/ending_snake.webp" alt="여행 완주 일러스트">
-        <img class="ov-hero-mascot" src="./assets/mascot_loop.gif" alt="">
-        <div class="ov-hero-pill">여행 완주!</div>
+      <div class="ov-hero film">
+        <video class="ov-hero-video" id="endingVideo" src="./assets/ending.mp4" poster="./assets/ending_snake.webp" autoplay loop muted playsinline preload="auto" aria-label="엄마를 만난 푸른뱀돌이"></video>
+        <div class="ov-hero-pill">엄마를 만났어요!</div>
       </div>
       <div class="ov-score"><span>점수</span><b id="clearScore">0</b></div>
       <div class="ov-row">

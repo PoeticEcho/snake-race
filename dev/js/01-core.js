@@ -2,7 +2,7 @@
 'use strict';
 
 /* =====================================================================
-   푸른뱀돌이 레이싱 — 2.5D / 2D 하이브리드 러너
+   푸른뱀돌이 레이싱 — 엄마를 찾아가는 귀여운 푸른뱀돌이
    Single-file Three.js game (r160 classic build).
    ===================================================================== */
 
@@ -267,37 +267,89 @@ const SFX = (function () {
   };
 })();
 
-// ---------------------------------------------------------------- background music (./assets/bgm.m4a)
+// ---------------------------------------------------------------- background music
+// Main loop (./assets/bgm.m4a) + 48s ending song (./assets/bgm_ending.m4a).
 // Starts on the first user gesture (여행 시작! click) so browser autoplay rules are respected.
+// STAGE 10 (목성) entry cross-fades from the main loop into the ending song (푸른뱀돌이송),
+// which keeps playing on the 엄마 재회 완주 화면; 다시 여행! / 타이틀로 fade back to the main loop.
 // The HUD mute button / M key silences SFX + BGM together; pause pauses the music, over/clear lowers it.
 const BGM = (function () {
   const audio = new Audio('./assets/bgm.m4a');
   audio.loop = true;
   audio.preload = 'auto';
   audio.volume = 0;
-  let target = 0.38;
-  let cur = 0;
+
+  const endAudio = new Audio('./assets/bgm_ending.m4a');
+  endAudio.loop = true;
+  endAudio.preload = 'auto';
+  endAudio.volume = 0;
+
+  let target = 0.38;        // main loop level
+  let endTarget = 0.46;     // ending song level (vocals — a touch louder)
+  let cur = 0, endCur = 0;  // smoothed volumes
   let started = false;
-  function play() {
-    const p = audio.play();
+  let mode = 'main';        // 'main' | 'ending'
+
+  function playTrack(a) {
+    const p = a.play();
     if (p && p.catch) p.catch(() => {});
   }
   function start() {
     started = true;
-    play();
+    playTrack(audio);
   }
-  function pause() { if (started && !audio.paused) audio.pause(); }
-  function resume() { if (started && audio.paused) play(); }
+  function pause() {
+    if (!started) return;
+    if (!audio.paused) audio.pause();
+    if (!endAudio.paused) endAudio.pause();
+  }
+  function resume() {
+    if (!started) return;
+    if (mode === 'ending') { if (endAudio.paused) playTrack(endAudio); }
+    else if (audio.paused) playTrack(audio);
+  }
+  // STAGE 10 entry: fade the main loop out while the 48s ending song fades in
+  function switchToEnding() {
+    if (mode === 'ending') return;
+    mode = 'ending';
+    try { endAudio.currentTime = 0; } catch (e) {}
+    endCur = 0;
+    endAudio.volume = 0;
+    if (started) playTrack(endAudio);
+  }
+  // back to the main loop (다시 여행! / 타이틀로 / 게임 오버)
+  function switchToMain() {
+    if (mode === 'main') return;
+    mode = 'main';
+    if (started && audio.paused) playTrack(audio);
+  }
   function update(dt) {
-    const goal = (started && !audio.paused && !SFX.muted) ? target : 0;
-    cur += (goal - cur) * (1 - Math.exp(-4 * dt));
-    if (goal === 0 && cur < 0.002) cur = 0;
+    const k = 1 - Math.exp(-2.8 * dt);
+    // main loop
+    const mainGoal = (started && !SFX.muted && mode === 'main' && !audio.paused) ? target : 0;
+    cur += (mainGoal - cur) * k;
+    if (mainGoal === 0 && cur < 0.002) cur = 0;
     audio.volume = clamp(cur, 0, 1);
+    if (started && mode === 'ending' && cur === 0 && !audio.paused) audio.pause();
+    // 48s ending song
+    const endGoal = (started && !SFX.muted && mode === 'ending' && !endAudio.paused) ? endTarget : 0;
+    endCur += (endGoal - endCur) * k;
+    if (endGoal === 0 && endCur < 0.002) {
+      endCur = 0;
+      if (mode === 'main' && !endAudio.paused) {
+        endAudio.pause();
+        try { endAudio.currentTime = 0; } catch (e) {}
+      }
+    }
+    endAudio.volume = clamp(endCur, 0, 1);
   }
   return {
-    audio, start, pause, resume, update,
+    audio, endAudio, start, pause, resume, update, switchToEnding, switchToMain,
     setLevel(v) { target = v; },
+    setEndLevel(v) { endTarget = v; },
     get started() { return started; },
-    get target() { return target; }
+    get mode() { return mode; },
+    get target() { return target; },
+    get endLevel() { return endTarget; }
   };
 })();

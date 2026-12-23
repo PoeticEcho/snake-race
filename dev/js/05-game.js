@@ -37,6 +37,19 @@ const elGauge = $('#gauge'), elBoostBtn = $('#btnBoost'), elBoostLabel = $('#boo
 const elLaneRow = $('#laneRow'), elSpeedFx = $('#fx-speed'), elHitFx = $('#fx-hit'), elFlashFx = $('#fx-flash');
 const elFloaties = $('#floaties');
 const elTRecord = $('#tRecord'), elTPath = $('#tPath');
+const elEndVid = $('#endingVideo');
+
+// ---------------------------------------------------------------- ending video (엄마 재회)
+function playEndingVideo() {
+  if (!elEndVid) return;
+  try { if (elEndVid.readyState >= 1) elEndVid.currentTime = 0; } catch (e) {}
+  const p = elEndVid.play();
+  if (p && p.catch) p.catch(() => {});
+}
+function stopEndingVideo() {
+  if (!elEndVid) return;
+  try { elEndVid.pause(); elEndVid.currentTime = 0; } catch (e) {}
+}
 
 // ---------------------------------------------------------------- UI builders
 const HUD_HEART_RED = './assets/hud_heart_red.webp';
@@ -234,7 +247,8 @@ function resetRun() {
 
 function startRun() {
   SFX.ensure(); SFX.click();
-  BGM.setLevel(0.38); BGM.start();      // first user gesture → background music starts (autoplay policy safe)
+  stopEndingVideo();
+  BGM.switchToMain(); BGM.setLevel(0.38); BGM.start();   // first user gesture → background music starts (autoplay policy safe)
   resetRun();
   G.state = 'playing';
   showOnly(null);
@@ -247,7 +261,8 @@ function startRun() {
 
 function goTitle() {
   clearItems();
-  BGM.setLevel(0.30);
+  stopEndingVideo();
+  BGM.switchToMain(); BGM.setLevel(0.30);
   G.boostT = 0; G.boostGauge = 0; G.invuln = 0; G.sliding = 0; G.slideVis = 0; G.py = 0; G.vy = 0; G.onGround = true;
   G.camTarget = 0; G.camT = 0; G.zScale = 1;
   G.stageVisual = 0; G.stageVisualPrev = 0; G.themeT = 1; G.stage = 0;
@@ -298,7 +313,7 @@ function saveBest() {
 }
 function gameOver() {
   G.state = 'over';
-  BGM.setLevel(0.22);
+  BGM.switchToMain(); BGM.setLevel(0.22);
   const rec = saveBest();
   $('#overScore').textContent = Math.floor(G.score).toLocaleString();
   $('#overStars').textContent = G.stars;
@@ -313,7 +328,8 @@ function gameOver() {
 function completeRun() {
   G.score += 3000;
   G.state = 'clear';
-  BGM.setLevel(0.26);
+  if (BGM.mode !== 'ending') BGM.switchToEnding();   // 48초 푸른뱀돌이송이 완주 화면까지 이어집니다
+  BGM.setEndLevel(0.46);
   const rec = saveBest();
   $('#clearScore').textContent = Math.floor(G.score).toLocaleString();
   $('#clearStars').textContent = G.stars;
@@ -322,6 +338,7 @@ function completeRun() {
   if (rec.newScore) { el.textContent = '🎉 최고 점수 갱신!'; el.classList.add('big'); }
   else { el.textContent = '최고 점수 ' + G.best.score.toLocaleString() + '점'; el.classList.remove('big'); }
   showOnly('clear');
+  playEndingVideo();                 // 우주 별빛 아래 엄마와의 재회 영상
   updateTitleRecord();
   SFX.stage();
   flash('#fff7c0', 0.7, 0.5);
@@ -450,7 +467,13 @@ function onStageChange(idx) {
   G.boostGauge = Math.min(100, G.boostGauge + 15);
   if (idx % 3 === 0) { G.hearts = Math.min(3, G.hearts + 1); updateHearts(); }
   updateStageUI();
-  showToast('STAGE ' + (idx + 1) + ' · ' + STAGES[idx].name + ' 진입!', false, 2100);
+  if (idx === 9) {
+    // STAGE 10 (목성): 메인 BGM에서 48초 「푸른뱀돌이송」 엔딩곡으로 크로스페이드
+    BGM.switchToEnding();
+    showToast('STAGE 10 · 목성 — 엄마가 기다리고 있어요! 💙', false, 2400);
+  } else {
+    showToast('STAGE ' + (idx + 1) + ' · ' + STAGES[idx].name + ' 진입!', false, 2100);
+  }
   SFX.stage();
   flash('#ffffff', 0.42, 0.35);
 }
@@ -821,6 +844,7 @@ function init() {
   updateStageUI();
   updateTitleRecord();
   showOnly('title');
+  stopEndingVideo();
   snake.group.position.set(0, 0, 0);
   snapTitleCamera();
 
