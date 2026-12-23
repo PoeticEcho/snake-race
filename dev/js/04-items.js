@@ -289,6 +289,62 @@ function clearItems() {
   }
 }
 
+// ---------------------------------------------------------------- v6 무지개 별비 (보너스 구간 수집물 샤워)
+// 보너스 타임 동안에는 장애물 없이 3레인에 황금 별과 코인이 쏟아진다. 2D(옆에서)에서는 가운데 레인 하나로.
+let bonusNextDist = 0;
+function resetBonusSpawn() { bonusNextDist = 0; }
+function spawnBonusPattern(distAt) {
+  const is2d = (G.camTarget === 1);
+  const lanes = is2d ? [0] : [-1, 0, 1];
+  const r = Math.random();
+  if (r < 0.34) {
+    // 코인 물결: 레인마다 살짝 어긋난 사인 곡선
+    const n = 5, step = 2.1;
+    for (const ln of lanes) {
+      for (let i = 0; i < n; i++) {
+        const y = 0.95 + Math.sin((i + ln) * 0.9) * 0.14;
+        spawnItem({ kind: 'coin', lane: ln, d: 0, y }, distAt + Math.abs(ln) * 0.75 + i * step);
+      }
+    }
+    return n * step + 1.8;
+  }
+  if (r < 0.62) {
+    // 별 하나 + 다른 레인에도 별이 톡 + 이어지는 코인 줄기
+    const ln = pick(lanes);
+    spawnItem({ kind: 'star', lane: ln, d: 0, y: 1.05 }, distAt + 2.2);
+    if (!is2d) {
+      for (const l2 of lanes) if (l2 !== ln) spawnItem({ kind: 'star', lane: l2, d: 0, y: 1.05 }, distAt + 5.4);
+    }
+    for (let i = 0; i < 4; i++) spawnItem({ kind: 'coin', lane: ln, d: 0, y: 0.95 }, distAt + 8.6 + i * 1.5);
+    return 15.5;
+  }
+  if (r < 0.86) {
+    // 별이 별자리처럼 줄지어
+    const ln = pick(lanes);
+    const n = 4;
+    for (let i = 0; i < n; i++) {
+      const l = is2d ? 0 : clamp(ln + pick([-1, 0, 1]), -1, 1);
+      spawnItem({ kind: 'star', lane: l, d: 0, y: 1.05 }, distAt + 1.8 + i * 2.0);
+    }
+    return n * 2.0 + 2.4;
+  }
+  // 황금 코인 아치 (점프 없이도 닿는 낮은 높이)
+  const ln = pick(lanes);
+  const ys = [0.95, 1.15, 1.30, 1.15, 0.95];
+  for (let i = 0; i < 5; i++) spawnItem({ kind: 'coin', lane: ln, d: 0, y: ys[i] }, distAt + i * 1.25);
+  if (!is2d) spawnItem({ kind: 'star', lane: ln, d: 0, y: 1.05 }, distAt + 6.9);
+  return 10.2;
+}
+function spawnBonusUntilAhead() {
+  if (!bonusNextDist) bonusNextDist = G.dist + 8;
+  const horizon = G.dist + 82;   // 별비 구간은 앞쪽을 조금 짧게 봐서 수집물이 과하게 쌓이지 않게 한다
+  let guard = 0;
+  while (bonusNextDist <= horizon && guard++ < 30) {
+    const len = spawnBonusPattern(bonusNextDist);
+    bonusNextDist += len + rand(0.8, 1.8);
+  }
+}
+
 // ---------------------------------------------------------------- 회복 하트 (천천히 가기 · 하트 1개일 때만)
 // 이지모드에서 생명이 1개로 남으면 현재 스테이지당 딱 한 번, 장애물 없는 안전한 레인에
 // 낮게 떠 있는 회복 하트를 선물한다. 시간 쿨타임 없음 — 스테이지가 바뀌면 다시 1회 기회.
@@ -302,7 +358,7 @@ let heartSpawned = 0;            // 누적 스폰 횟수
 let heartPicked = 0;             // 누적 획득 횟수
 
 function heartItemEligible() {
-  return G.mode === 'slow' && G.hearts === 1;
+  return G.mode === 'slow' && G.hearts === 1 && !G.bonus.active;
 }
 function clearHeartItems() {
   for (let i = items.length - 1; i >= 0; i--) {

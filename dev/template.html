@@ -37,7 +37,10 @@
   <div id="fx-speed"></div>
   <div id="fx-hit"></div>
   <div id="fx-flash"></div>
+  <div id="fx-bonus"></div>
+  <div id="bonusStars" aria-hidden="true"></div>
   <div id="floaties"></div>
+  <div id="snakeSay" class="say" aria-hidden="true"><span id="snakeSayText">끼끼!</span></div>
 
   <!-- 3레인 직접 탭 · 좌우 스크럽 시각 피드백 (화면 왼쪽/가운데/오른쪽 3구역) -->
   <div id="laneFx" aria-hidden="true">
@@ -87,9 +90,17 @@
     <div class="hud-sub">
       <div class="hearts" id="hearts"></div>
       <div class="best"><img class="st" src="./assets/hud_star.webp" alt="별"><span id="bestStars">0</span></div>
-      <div class="stage-chip" id="stageChip">STAGE 1 · 낮</div>
+      <div class="hud-right">
+        <div class="combo-chip" id="comboChip">🔥 <b id="comboVal">3</b> 콤보</div>
+        <div class="stage-chip" id="stageChip">STAGE 1 · 낮</div>
+      </div>
     </div>
     <div class="stage-track" id="stageTrack"></div>
+    <div id="bonusBanner" class="bonus-banner" aria-live="polite">
+      <span class="bb-title" id="bonusTitle">🌈 보너스 타임!</span>
+      <span class="bb-bar"><i id="bonusBar"></i></span>
+      <span class="bb-count" id="bonusCount">11초</span>
+    </div>
     <div id="toast" class="toast"></div>
   </div>
 
@@ -172,7 +183,9 @@
         <div><span>모은 코인</span><b id="clearCoins">0</b></div>
       </div>
       <div class="ov-best" id="clearBest"></div>
+      <div class="ov-badges" id="clearBadges"></div>
       <button class="btn primary" id="btnAgain">다시 여행!</button>
+      <button class="btn card" id="btnSaveCard">📸 인증 카드 저장</button>
       <button class="btn ghost" id="btnHomeFromClear">타이틀로</button>
     </div>
   </div>
@@ -188,7 +201,9 @@
         <div><span>도달 스테이지</span><b id="overStage">1</b></div>
       </div>
       <div class="ov-best" id="overBest"></div>
+      <div class="ov-badges" id="overBadges"></div>
       <button class="btn primary" id="btnRetry">다시 도전!</button>
+      <button class="btn card" id="btnSaveCardOver">📸 인증 카드 저장</button>
       <button class="btn ghost" id="btnHomeFromOver">타이틀로</button>
     </div>
   </div>

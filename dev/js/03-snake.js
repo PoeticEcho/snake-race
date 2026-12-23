@@ -452,5 +452,10 @@ function buildSnake() {
     }
   }
 
-  return { group, update, setFlash, reset };
+  // v6 리액션용 가벼운 탄성 바운스 — 스프링에 잠깐 힘을 실어 통통 튀게 한다
+  function bounce(v) {
+    syV += (v == null ? 3.2 : v);
+  }
+
+  return { group, update, setFlash, reset, bounce };
 }

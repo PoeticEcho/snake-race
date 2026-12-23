@@ -309,6 +309,27 @@ const SFX = (function () {
     start() {
       [392, 523.25, 659.25, 783.99].forEach((f, i) =>
         tone({ f0: f, f1: f, dur: 0.16, type: 'triangle', peak: 0.2, delay: i * 0.07 }));
+    },
+    bonus() {
+      // v6 무지개 별비 보너스 진입: 반짝반짝 올라가는 마법 상승 아르페지오
+      const ns = [523.25, 659.25, 783.99, 987.77, 1174.66, 1318.51, 1567.98, 2093];
+      ns.forEach((f, i) => tone({ f0: f, f1: f, dur: 0.18, type: 'triangle', peak: 0.19, delay: i * 0.055 }));
+      tone({ f0: 2637, f1: 2637, dur: 0.42, type: 'sine', peak: 0.1, delay: 0.46 });
+      tone({ f0: 1975.5, f1: 2637, dur: 0.34, type: 'sine', peak: 0.12, delay: 0.30 });
+    },
+    combo(level) {
+      // v6 연속 수집 콤보: 콤보가 올라갈수록 반음씩 피치가 올라가는 짧은 상승 차임
+      const lv = Math.max(1, Math.min(15, level | 0));
+      const f = 587.33 * Math.pow(1.05946, lv - 1);   // 1콤보 = 레#, 콤보마다 반음씩 ↑
+      tone({ f0: f, f1: f, dur: 0.085, type: 'triangle', peak: 0.13 });
+      tone({ f0: f * 1.4983, f1: f * 1.4983, dur: 0.13, type: 'triangle', peak: 0.13, delay: 0.065 });
+      if (lv >= 3) tone({ f0: f * 2, f1: f * 2, dur: 0.2, type: 'sine', peak: 0.08, delay: 0.13 });
+    },
+    rocket() {
+      // v6 보너스 끝 → STAGE 5 우주 로켓 진입: 힘차게 솟는 추진음 + 반짝임
+      tone({ f0: 180, f1: 1100, dur: 0.55, type: 'sawtooth', peak: 0.15 });
+      noise({ dur: 0.75, f0: 260, f1: 4200, type: 'bandpass', q: 0.8, peak: 0.28 });
+      [1046.5, 1318.5, 1568, 2093].forEach((f, i) => tone({ f0: f, f1: f, dur: 0.2, type: 'triangle', peak: 0.16, delay: 0.12 + i * 0.07 }));
     }
   };
 })();

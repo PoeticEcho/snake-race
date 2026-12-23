@@ -876,6 +876,152 @@ function updateParts(dt) {
   }
 }
 
+// ---------------------------------------------------------------- v6 무지개 별비 보너스 (STAGE 4 산 → STAGE 5 우주 사이)
+// 길을 넘어가는 무지개 아치 · 바닥 양옆 무지개 부스트 리본 · 하늘/바닥 무지개 빛 오라 ·
+// 길가 양옆에서 손을 흔들며 응원하는 동물 친구 스프라이트(assets/animal_*.webp).
+const BONUS_FX = (function () {
+  const RCOLS = ['#ff4d6d', '#ff9f43', '#ffe14a', '#5fe07a', '#3fc8ff', '#7a7bff', '#c66bff'];
+  const arcTex = makeCanvas(16, 256, (g, w, h) => {
+    const gr = g.createLinearGradient(0, h, 0, 0);
+    RCOLS.forEach((c, i) => gr.addColorStop(i / (RCOLS.length - 1), c));
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  });
+  const ribbonTex = makeCanvas(64, 8, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, w, 0);
+    RCOLS.forEach((c, i) => gr.addColorStop(i / (RCOLS.length - 1), c));
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  });
+  ribbonTex.wrapS = ribbonTex.wrapT = THREE.RepeatWrapping;
+  ribbonTex.repeat.set(1, 22);
+
+  const group = new THREE.Group();
+  group.visible = false;
+  scene.add(group);
+
+  // 카메라를 향해 다가오며 손가락 위로 지나가는 무지개 아치 6개
+  const archGeo = new THREE.TorusGeometry(5.15, 0.30, 8, 48, Math.PI);
+  const arches = [];
+  for (let i = 0; i < 6; i++) {
+    const mat = new THREE.MeshBasicMaterial({ map: arcTex, transparent: true, opacity: 0, depthWrite: false, fog: false, side: THREE.DoubleSide });
+    const m = new THREE.Mesh(archGeo, mat);
+    m.position.set(0, 0.05, -96 + i * 17);
+    group.add(m);
+    arches.push(m);
+  }
+  // 바닥 양옆 무지개 부스트 리본 (도로 가장자리를 따라 흐르는 무지개 빛)
+  const ribbons = [];
+  for (const sx of [-1, 1]) {
+    const mat = new THREE.MeshBasicMaterial({ map: ribbonTex, transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 190), mat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(sx * 4.15, 0.05, -80);
+    group.add(m);
+    ribbons.push(m);
+  }
+  // 하늘·바닥에 떠다니는 무지개 빛 오라 글로우
+  const aura = [];
+  const auraCols = [0xff6b9a, 0xffc94a, 0x6bf0a0, 0x5cc8ff, 0xb388ff];
+  for (let i = 0; i < 10; i++) {
+    const mat = new THREE.SpriteMaterial({ map: HALO_TEX, color: auraCols[i % auraCols.length], transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(rand(-7.5, 7.5), rand(1.4, 7.4), -96 + i * 11);
+    sp.scale.setScalar(rand(3.6, 6.4));
+    group.add(sp);
+    aura.push(sp);
+  }
+
+  // 길가에서 응원하는 동물 친구들 (첫 보너스 때 한 번만 로드)
+  const FRIEND_FILES = ['animal_bear.webp', 'animal_tiger.webp', 'animal_parrot.webp', 'animal_giraffe.webp',
+    'animal_lion.webp', 'animal_alpaca.webp', 'animal_fennec.webp', 'animal_sheep.webp'];
+  const friends = [];
+  let built = false, active = false, level = 0;
+  function ensureFriends() {
+    if (built) return;
+    built = true;
+    for (let i = 0; i < 12; i++) {
+      const file = FRIEND_FILES[i % FRIEND_FILES.length];
+      const tex = loadTex(file);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.04, fog: false });
+      const sp = new THREE.Sprite(mat);
+      sp.visible = false;
+      scene.add(sp);
+      friends.push({ sp, tex, file, phase: rand(0, TAU), side: i % 2 ? 1 : -1, x: 6.2, h: 1.8, z: -300, asp: 0.85 });
+    }
+  }
+  function placeFriend(f, z) {
+    f.side = Math.random() < 0.5 ? -1 : 1;
+    f.x = f.side * rand(5.85, 7.1);
+    f.h = rand(1.55, 2.1);
+    f.z = z;
+    f.phase = rand(0, TAU);
+    const img = f.tex && f.tex.image;
+    f.asp = (img && img.width) ? img.width / img.height : 0.85;
+  }
+  function start() {
+    ensureFriends();
+    active = true;
+    for (let i = 0; i < friends.length; i++) {
+      placeFriend(friends[i], -8 - i * 7.4 + rand(-1.5, 1.5));
+      friends[i].sp.visible = true;
+    }
+  }
+  function stop() { active = false; }
+  function update(dt, speed, isOn, camT, t) {
+    active = !!isOn;
+    const target = active ? 1 : 0;
+    level += (target - level) * (1 - Math.exp(-4.5 * dt));
+    if (!active && level < 0.012) {
+      level = 0;
+      group.visible = false;
+      for (const f of friends) f.sp.visible = false;
+      return;
+    }
+    group.visible = true;
+    const cam2 = clamp(camT, 0, 1);
+    const archOp = level * lerp(0.62, 0, cam2);
+    for (let i = 0; i < arches.length; i++) {
+      const m = arches[i];
+      m.position.z += speed * dt * 0.88;
+      if (m.position.z > 10) m.position.z -= 102;
+      // 카메라 바로 앞(z > -4)에 오면 부드럽게 잦아들여 화면을 가리지 않게
+      const nearFade = clamp((8 - m.position.z) / 11, 0, 1);
+      m.material.opacity = archOp * nearFade * (0.78 + 0.22 * Math.sin(t * 3.6 + i * 1.3));
+      m.visible = archOp > 0.02 && nearFade > 0.02;
+    }
+    ribbonTex.offset.y -= (speed * dt) / 8.6;
+    for (const m of ribbons) {
+      m.material.opacity = level * (0.70 + 0.14 * Math.sin(t * 5));
+      m.visible = level > 0.02;
+    }
+    for (let i = 0; i < aura.length; i++) {
+      const sp = aura[i];
+      sp.position.z += speed * dt * 0.72;
+      if (sp.position.z > 10) { sp.position.z -= 106; sp.position.x = rand(-7.5, 7.5); sp.position.y = rand(1.4, 7.2); }
+      sp.material.opacity = level * (0.30 + 0.14 * Math.sin(t * 3.4 + i * 1.1));
+      sp.visible = level > 0.02 && cam2 < 0.7;
+    }
+    for (const f of friends) {
+      if (!active) { f.sp.visible = false; continue; }
+      f.z += speed * dt;
+      if (f.z > 10) placeFriend(f, f.z - 92);
+      const hop = Math.abs(Math.sin(t * 5.4 + f.phase)) * 0.36;
+      f.sp.position.set(f.x, f.h * 0.46 + hop, f.z);
+      f.sp.scale.set(f.h * f.asp, f.h, 1);
+      f.sp.material.rotation = Math.sin(t * 8.2 + f.phase) * 0.14;   // 손 흔들기
+      f.sp.material.opacity = level;
+      f.sp.visible = level > 0.02 && (cam2 < 0.5 || f.side < 0);
+    }
+  }
+  function info() {
+    return {
+      active, level: +level.toFixed(2), arches: arches.filter(m => m.visible).length,
+      friendsVisible: friends.filter(f => f.sp.visible).map(f => ({ file: f.file, x: +f.x.toFixed(1), z: +f.z.toFixed(1), h: +f.h.toFixed(2) })),
+      friendsLoaded: friends.filter(f => f.tex && f.tex.image && f.tex.image.width).length, friendsTotal: friends.length
+    };
+  }
+  return { start, stop, update, info };
+})();
+
 // ---------------------------------------------------------------- theme application
 const _cA = new THREE.Color(), _cB = new THREE.Color();
 function numMix(a, b, t) { _cA.setHex(a); _cB.setHex(b); return _cA.lerp(_cB, t).getHex(); }
