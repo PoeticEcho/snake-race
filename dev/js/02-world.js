@@ -276,16 +276,30 @@ function buildSkyProps() {
   regSky('mars',    planet('pl_mars.webp',    238 / 240, 4.4, 0xff9a70, 8, 0.30), -0.8, 10.0, -30);
   regSky('jupiter', planet('pl_jupiter.webp', 200 / 203, 5.4, 0xffc98e, 13, 0.26), -0.8, 10.5, -32);
 
-  // ---- small distant planet props (space + planet stages only): 천왕성·해왕성·명왕성 (토성은 우주 스테이지의 주인공) ----
-  regSkyExtra(planet('pl_uranus.webp',  240 / 196, 2.1, 0, 0, 0, 0.92), -5.9, 12.5, -40);
+  // ---- STAGE 11~13: 토성(고리 수평) · 천왕성(고리 수직) · 해왕성 ----
+  // pl_saturn.webp / pl_uranus.webp 는 고리가 각각 +25.5° / +33° 기울어 그려져 있어,
+  // 고리가 수평(토성)·수직(천왕성)으로 보이도록 스프라이트를 그만큼 돌립니다.
+  const saturnBig = planet('pl_saturn.webp', 240 / 168, 7.8, 0xffe2a0, 16, 0.36);
+  saturnBig.children[1].material.rotation = -25.5 * Math.PI / 180;      // 고리 수평
+  regSky('saturnBig', saturnBig, -0.2, 10.9, -36);
+
+  const uranusBig = planet('pl_uranus.webp', 240 / 196, 7.0, 0x9ff2ff, 14, 0.36);
+  uranusBig.children[1].material.rotation = (90 - 33) * Math.PI / 180;  // 고리 수직 (≈ Math.PI × 0.317)
+  regSky('uranusBig', uranusBig, -0.2, 10.9, -36);
+
+  regSky('neptuneBig', planet('pl_neptune.webp', 201 / 240, 4.9, 0x7fd8ff, 12, 0.34), -4.6, 12.2, -40);
+
+  // ---- small distant planet props (space + planet stages): 해왕성·명왕성 ----
   regSkyExtra(planet('pl_neptune.webp', 201 / 240, 2.1, 0, 0, 0, 0.92),  3.0, 13.2, -40);
   regSkyExtra(planet('pl_pluto.webp',   226 / 227, 1.3, 0, 0, 0, 0.90),  3.2, 15.1, -40);
 }
 // the sky props are camera children: in the 2D view (fov 50° vs 62°) shrink them by the FOV ratio so
 // they keep the same screen spot and apparent size in both views
 const SKY_CAM_K = Math.tan(25 * Math.PI / 180) / Math.tan(31 * Math.PI / 180);   // ≈ 0.776
+let skyCamK = 1;             // updateFinaleFx 가 쓰는 현재 카메라 보정값
 function applySkyCamScale(camT) {
   const k = lerp(1, SKY_CAM_K, camT);
+  skyCamK = k;
   for (const key in skyProps) {
     const g = skyProps[key].group, b = g.userData.basePos;
     g.position.set(b.x * k, b.y * k, b.z);
@@ -301,6 +315,77 @@ function applySkyCamScale(camT) {
 }
 buildSkyProps();
 applySkyCamScale(0);
+
+// ---------------------------------------------------------------- 해왕성 메탄가스 (STAGE 13 피날레)
+const MIST_TEX = makeCanvas(256, 128, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  const blob = (cx, cy, r, a) => {
+    const gr = g.createRadialGradient(w * cx, h * cy, 0, w * cx, h * cy, w * r);
+    gr.addColorStop(0, 'rgba(255,255,255,' + a + ')');
+    gr.addColorStop(0.55, 'rgba(255,255,255,' + (a * 0.5).toFixed(2) + ')');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  };
+  blob(0.5, 0.52, 0.46, 0.60); blob(0.28, 0.58, 0.30, 0.45); blob(0.72, 0.48, 0.32, 0.42);
+  blob(0.52, 0.42, 0.26, 0.36); blob(0.15, 0.44, 0.22, 0.30); blob(0.86, 0.60, 0.24, 0.30);
+});
+const MIST = [];
+const mistGroup = new THREE.Group();
+mistGroup.visible = false;
+scene.add(mistGroup);
+let mistLevel = 0;
+for (let i = 0; i < 22; i++) {
+  const mat = new THREE.SpriteMaterial({
+    map: MIST_TEX, color: (i % 3 === 0 ? 0x5fe0e0 : (i % 3 === 1 ? 0x3cc8d8 : 0x4fa8ec)),
+    transparent: true, opacity: 0, depthWrite: false, fog: false
+  });
+  const sp = new THREE.Sprite(mat);
+  const w = rand(10, 21), h = w * rand(0.30, 0.44);
+  sp.position.set(rand(-11, 11), rand(0.6, 6.8), rand(-72, 6));
+  sp.scale.set(w, h, 1);
+  mistGroup.add(sp);
+  MIST.push({ sp, baseOp: rand(0.18, 0.40), drift: rand(0.8, 1.35) });
+}
+function updateMist(dt, speed) {
+  if (mistLevel <= 0.01) { mistGroup.visible = false; return; }
+  mistGroup.visible = true;
+  for (const m of MIST) {
+    m.sp.position.z += speed * dt * m.drift;
+    if (m.sp.position.z > 9) m.sp.position.z -= 80;
+    m.sp.material.opacity = m.baseOp * mistLevel;
+  }
+}
+
+// ---------------------------------------------------------------- 명왕성 접근 (STAGE 13 → 엄마 재회 엔딩)
+const finale = (function () {
+  const glowMat = new THREE.SpriteMaterial({ map: HALO_TEX, color: 0xcfeaff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const glowSp = new THREE.Sprite(glowMat);
+  const spMat = new THREE.SpriteMaterial({ map: loadTex('pl_pluto.webp'), transparent: true, opacity: 0, depthWrite: false, fog: false });
+  const sp = new THREE.Sprite(spMat);
+  const group = new THREE.Group();
+  group.add(glowSp); group.add(sp);
+  group.visible = false;
+  camera.add(group);
+  return { group, sp, spMat, glowSp, glowMat, aspect: 226 / 227 };
+})();
+// p: 해왕성 진행률 0→1 (음수·null 이면 숨김). 지평선 중앙의 아주 작은 점에서 시작해 점점 크고 선명하게 다가옵니다.
+function updateFinaleFx(p) {
+  if (p == null || p < 0) { finale.group.visible = false; return; }
+  p = clamp(p, 0, 1);
+  const e = Math.pow(p, 1.35);
+  const k = skyCamK;
+  const d = lerp(66, 30, smooth(p));
+  const y = 0.2717 * d + lerp(0.4, 2.8, e);   // 0.2717 = 2.5D 카메라의 지평선 기울기
+  finale.group.position.set(0, y * k, -d);
+  finale.group.scale.setScalar(k);
+  const h = 0.7 * Math.pow(8.6 / 0.7, e);
+  finale.sp.scale.set(h * finale.aspect, h, 1);
+  finale.spMat.opacity = lerp(0.5, 1, clamp(p * 2.2, 0, 1));
+  const gs = h * 2.6;
+  finale.glowSp.scale.set(gs, gs, 1);
+  finale.glowMat.opacity = 0.5 * e;
+  finale.group.visible = true;
+}
 
 // stars (camera-child dome) — round glowing star-dust sprites instead of square pixels
 const STAR_TEX = makeCanvas(64, 64, (g, w, h) => {
@@ -608,6 +693,9 @@ function applyTheme() {
   const A = STAGES[G.stageVisualPrev], B = STAGES[G.stageVisual];
   const t = smooth(G.themeT);
   scene.fog.color.setHex(numMix(A.fog, B.fog, t));
+  scene.fog.near = lerp(A.fogNear == null ? 50 : A.fogNear, B.fogNear == null ? 50 : B.fogNear, t);
+  scene.fog.far = lerp(A.fogFar == null ? 170 : A.fogFar, B.fogFar == null ? 170 : B.fogFar, t);
+  mistLevel = lerp(A.mist || 0, B.mist || 0, t);
   hemi.color.setHex(numMix(A.hemiSky, B.hemiSky, t));
   hemi.groundColor.setHex(numMix(A.hemiGround, B.hemiGround, t));
   dirLight.color.setHex(numMix(A.dir, B.dir, t));

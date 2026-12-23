@@ -144,8 +144,8 @@ function spawnItem(op, distAt) {
 
 // ---------------------------------------------------------------- pattern generator
 function difficulty() {
-  const prog = clamp((G.dist - G.stageStart) / STAGE_LEN, 0, 1);
-  return clamp((G.stage + prog) / 10, 0, 1);
+  const prog = clamp((G.dist - G.stageStart) / stageLen(G.stage), 0, 1);
+  return clamp((G.stage + prog) / (STAGES.length - 1), 0, 1);
 }
 
 function genPattern() {

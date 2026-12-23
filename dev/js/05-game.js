@@ -94,7 +94,7 @@ function updateStageUI() {
   });
   const fill = elTrack.querySelector('#trackFill');
   const w = elTrack.clientWidth;
-  if (fill && w) fill.style.width = ((w - 30) * (G.stage / 9)).toFixed(1) + 'px';
+  if (fill && w) fill.style.width = ((w - 26) * (G.stage / (STAGES.length - 1))).toFixed(1) + 'px';
   elStageChip.textContent = 'STAGE ' + (G.stage + 1) + ' · ' + STAGES[G.stage].name;
 }
 function updateGaugeUI() {
@@ -214,7 +214,7 @@ function setTitleModeVisuals(on) {
 }
 
 // ---------------------------------------------------------------- run lifecycle
-function baseSpeed() { return (G.mode === 'brave' ? 19.5 : 13.6) * (1 + 0.045 * G.stage); }
+function baseSpeed() { return stageSpeedBase(G.stage, G.mode); }
 
 function resetRun() {
   G.score = 0; G.scoreInt = -1; G.coins = 0; G.stars = 0; G.hearts = 3;
@@ -226,6 +226,7 @@ function resetRun() {
   G.invuln = 0; G.shake = 0; G.hitFlash = 0; G.hitFlash = 0;
   G.camTarget = 0; G.camT = 0; G.zScale = 1;
   G.stageVisual = 0; G.stageVisualPrev = 0; G.themeT = 1;
+  G.neptuneProgress = -1;
   clearItems();
   nextPatternDist = 24;
   G.firstPat = true;
@@ -317,7 +318,7 @@ function gameOver() {
   const rec = saveBest();
   $('#overScore').textContent = Math.floor(G.score).toLocaleString();
   $('#overStars').textContent = G.stars;
-  $('#overStage').textContent = (G.stage + 1) + ' / 10';
+  $('#overStage').textContent = (G.stage + 1) + ' / ' + STAGES.length;
   const el = $('#overBest');
   if (rec.newScore) { el.textContent = '🎉 최고 점수 갱신!'; el.classList.add('big'); }
   else { el.textContent = '최고 점수까지 ' + Math.max(0, G.best.score - Math.floor(G.score)).toLocaleString() + '점'; el.classList.remove('big'); }
@@ -328,7 +329,7 @@ function gameOver() {
 function completeRun() {
   G.score += 3000;
   G.state = 'clear';
-  if (BGM.mode !== 'ending') BGM.switchToEnding();   // 48초 푸른뱀돌이송이 완주 화면까지 이어집니다
+  BGM.switchToEnding(true);          // 48초 「푸른뱀돌이송」이 엄마 재회 완주 화면에서도 이어집니다 (loop)
   BGM.setEndLevel(0.46);
   const rec = saveBest();
   $('#clearScore').textContent = Math.floor(G.score).toLocaleString();
@@ -467,10 +468,11 @@ function onStageChange(idx) {
   G.boostGauge = Math.min(100, G.boostGauge + 15);
   if (idx % 3 === 0) { G.hearts = Math.min(3, G.hearts + 1); updateHearts(); }
   updateStageUI();
-  if (idx === 9) {
-    // STAGE 10 (목성): 메인 BGM에서 48초 「푸른뱀돌이송」 엔딩곡으로 크로스페이드
-    BGM.switchToEnding();
-    showToast('STAGE 10 · 목성 — 엄마가 기다리고 있어요! 💙', false, 2400);
+  if (idx === STAGES.length - 1) {
+    // STAGE 13 (해왕성): 메인 BGM → 48초 「푸른뱀돌이송」 한 번 재생(loop=false)으로 크로스페이드.
+    // 해왕성 스테이지 길이는 이 곡 길이(48초)에 맞춰져 있어 노래가 끝날 무렵 명왕성에 닿아 완주 화면으로 이어집니다.
+    BGM.switchToEnding(false);
+    showToast('STAGE 13 · 해왕성 — 메탄가스 너머로 명왕성이 다가와요! 💙', false, 2600);
   } else {
     showToast('STAGE ' + (idx + 1) + ' · ' + STAGES[idx].name + ' 진입!', false, 2100);
   }
@@ -490,15 +492,16 @@ function updateHudLive() {
 function updatePlay(dt) {
   // speed & distance
   const boosting = G.boostT > 0;
-  G.speedBase = (G.mode === 'brave' ? 19.5 : 13.6) * (1 + 0.045 * G.stage);
+  G.speedBase = stageSpeedBase(G.stage, G.mode);
   const targetSpeed = G.speedBase * (boosting ? 1.5 : (G.sliding > 0 ? 1.05 : 1));
   G.speed = damp(G.speed, targetSpeed, 6, dt);
   G.dist += G.speed * dt;
 
-  // stage progression
-  if (G.dist - G.stageStart >= STAGE_LEN) {
-    if (G.stage >= 9) { completeRun(); return; }
-    G.stageStart += STAGE_LEN;
+  // stage progression (the final 해왕성 stage uses its own 48s-synced length)
+  const lenNow = stageLen(G.stage);
+  if (G.dist - G.stageStart >= lenNow) {
+    if (G.stage >= STAGES.length - 1) { completeRun(); return; }
+    G.stageStart += lenNow;
     G.stage++;
     onStageChange(G.stage);
   }
@@ -683,6 +686,12 @@ function frame(now) {
   updateSnake(dt);
   updateCamera(dt);
   applySkyCamScale(G.camT);
+  // 해왕성 피날레: 진행률에 따라 명왕성이 다가오고, 메탄가스가 흐릅니다
+  const finP = (G.state === 'playing' && G.stage === STAGES.length - 1)
+    ? clamp((G.dist - G.stageStart) / stageLen(G.stage), 0, 1) : -1;
+  G.neptuneProgress = finP;
+  updateFinaleFx(finP);
+  updateMist(dt, G.state === 'playing' ? G.speed : 0);
   BGM.update(dt);
   renderer.render(scene, camera);
 }
@@ -835,6 +844,7 @@ function init() {
   initDecor();
   G.state = 'title';
   G.stage = 0; G.stageStart = 0;
+  G.neptuneProgress = -1;
   G.stageVisual = 0; G.stageVisualPrev = 0; G.themeT = 1;
   applyTheme();
   decorSetTheme(0, true);
@@ -856,9 +866,19 @@ function init() {
 window.__snakeRacing = {
   G, STAGES, camera, renderer, scene, CAM25, CAM2D, startRun, goTitle, toggleCam, togglePause, pauseGame, resumeGame,
   doJump, doSlide, moveLane, activateBoost, onStageChange, selectMode, gameOver, completeRun,
-  decorSetTheme, applyTheme, BGM, SFX,
+  decorSetTheme, applyTheme, BGM, SFX, stageLen, stageSpeedBase,
   tryEnterFullscreen, tryExitFullscreen, toggleFullscreen, isFullscreen,
-  get items() { return items; }
+  get items() { return items; },
+  get finaleFx() {
+    return { visible: finale.group.visible, h: +finale.sp.scale.y.toFixed(2), w: +finale.sp.scale.x.toFixed(2),
+      op: +finale.spMat.opacity.toFixed(2), glow: +finale.glowMat.opacity.toFixed(2),
+      pos: [+finale.group.position.x.toFixed(2), +finale.group.position.y.toFixed(2), +finale.group.position.z.toFixed(2)] };
+  },
+  get mistFx() {
+    return { level: +mistLevel.toFixed(2), visible: mistGroup.visible, n: MIST.length,
+      sample: MIST.slice(0, 3).map(m => +m.sp.material.opacity.toFixed(3)) };
+  },
+  get skyProps() { return skyProps; }
 };
 
 init();

@@ -19,6 +19,7 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.f
 const TAU = Math.PI * 2;
 
 const STAGE_LEN = 300;          // world distance per stage
+const FINALE_SECONDS = 48;      // 마지막 해왕성 스테이지 — 48초 「푸른뱀돌이송」 길이에 맞춤
 const SPAWN_AHEAD = 150;        // how far ahead objects are generated
 const LANES = [-2.3, 0, 2.3];   // lane x positions
 const GRAV = 33;
@@ -48,7 +49,8 @@ const BASE_PAL = {
 function pal(o) { return Object.assign({}, BASE_PAL, o || {}); }
 
 // bg: ./assets backdrop (540x960 illustrated sky), bgTint: planet tone blended over bg_space,
-// skyProp: main illustrated celestial sprite, spaceArt: show the distant planet props (stages 5~10)
+// skyProp: main illustrated celestial sprite, spaceArt: show the distant planet props (stages 5~12),
+// fogNear/fogFar: stage fog distance (해왕성은 자욱한 메탄가스처럼 더 짙게), mist: 해왕성 메탄가스 입자 강도
 const STAGES = [
   { name: '낮', icon: '☀️',
     sky: ['#2f9bff', '#8fd9ff', '#ecfcff'], fog: 0xc6edff, ground: 0x74d45c, road: 0xf7e1ae, curb: 0xffd76a,
@@ -108,14 +110,45 @@ const STAGES = [
     decor: ['rock', 'rock', 'rock', 'crater', 'crater', 'pillar', 'asteroid'],
     low: ['ob_desert_rock', 'ob_boulder', 'ob_rock'], air: ['ob_meteor', 'ob_firemeteor'],
     pal: pal({ rock: 0xc45a35, rock2: 0x9a3f24, mount1: 0xb54d2c, mount2: 0x8c3720, snow: 0xe58a60 }) },
-  { name: '목성', icon: '🪐',
+  { name: '목성', icon: '🟠',
     sky: ['#1f1248', '#6e3f70', '#ffc98e'], fog: 0xcf9478, ground: 0xa9643c, road: 0xffd6a0, curb: 0xffe9c0,
     hemiSky: 0xffe8cc, hemiGround: 0x8a5230, dir: 0xfff0dc, starOp: 0.4, skyProp: 'jupiter', bg: 'bg_space.webp', bgTint: '#f0b478', spaceArt: 1,
     decor: ['cloud', 'cloud', 'rock', 'rock', 'planetMini', 'planetMini', 'pillar', 'pillar'],
     low: ['ob_boulder', 'ob_rock', 'ob_desert_rock'], air: ['ob_meteor', 'ob_firemeteor'],
     pal: pal({ cloud: 0xffe2b8, rock: 0xc98550, rock2: 0xa3603a, planet1: 0xd99a5c, planet2: 0xa6633a,
-      ring: 0xffe2b8, mount1: 0xc98550, mount2: 0x9a5a35, crystal: 0xffd98a, crystal2: 0xffb05c }) }
+      ring: 0xffe2b8, mount1: 0xc98550, mount2: 0x9a5a35, crystal: 0xffd98a, crystal2: 0xffb05c }) },
+  { name: '토성', icon: '🪐',
+    sky: ['#1c1535', '#5b4530', '#e9c992'], fog: 0xd8b582, fogNear: 46, fogFar: 165,
+    ground: 0xb58a55, road: 0xffe0ab, curb: 0xffe9c0,
+    hemiSky: 0xffeacb, hemiGround: 0x8a6438, dir: 0xfff1d8, starOp: 0.5, skyProp: 'saturnBig', bg: 'bg_space.webp', bgTint: '#e6c188', spaceArt: 1,
+    decor: ['cloud', 'cloud', 'rock', 'rock', 'planetMini', 'planetMini', 'pillar', 'asteroid'],
+    low: ['ob_boulder', 'ob_rock', 'ob_desert_rock'], air: ['ob_meteor', 'ob_firemeteor'],
+    pal: pal({ cloud: 0xffe4b8, rock: 0xd09a5e, rock2: 0xa97440, planet1: 0xe0ab68, planet2: 0xb47a44,
+      ring: 0xffe6b8, mount1: 0xd09a5e, mount2: 0xa97440, crystal: 0xffdd94, crystal2: 0xffbb66 }) },
+  { name: '천왕성', icon: '💠',
+    sky: ['#06162e', '#15506a', '#9ff0e6'], fog: 0x8fdcd8, fogNear: 44, fogFar: 160,
+    ground: 0x63b9b8, road: 0xcaf5ef, curb: 0xe8fffb,
+    hemiSky: 0xdcfffa, hemiGround: 0x479aa0, dir: 0xeafffb, starOp: 0.55, skyProp: 'uranusBig', bg: 'bg_space.webp', bgTint: '#79dfe0', spaceArt: 1,
+    decor: ['crystal', 'crystal', 'rock', 'asteroid', 'planetMini', 'cloud', 'pillar'],
+    low: ['ob_boulder', 'ob_rock', 'ob_desert_rock'], air: ['ob_meteor', 'ob_firemeteor'],
+    pal: pal({ crystal: 0x9ff5ff, crystal2: 0xc8fbff, rock: 0x86c9cf, rock2: 0x5fa3ad,
+      cloud: 0xcffcf7, planet1: 0x76d8e0, planet2: 0x3fa6b6, ring: 0xd8fffc, mount1: 0x7cc4cc, mount2: 0x5a9ba6 }) },
+  { name: '해왕성', icon: '🔵',
+    sky: ['#061732', '#0d3566', '#165a8a'], fog: 0x0c3e6a, fogNear: 14, fogFar: 105,
+    ground: 0x124e80, road: 0x3f8cc6, curb: 0x7fc8ea,
+    hemiSky: 0x8fd4ff, hemiGround: 0x0d3a62, dir: 0xbfe6ff, starOp: 0.35, skyProp: 'neptuneBig', bg: 'bg_space.webp', bgTint: '#0e4c7c', spaceArt: 0, mist: 1,
+    decor: ['cloud', 'cloud', 'crystal', 'rock', 'asteroid', 'planetMini'],
+    low: ['ob_boulder', 'ob_rock', 'ob_desert_rock'], air: ['ob_meteor', 'ob_firemeteor'],
+    pal: pal({ cloud: 0x7fd6e8, crystal: 0x8ce8ff, crystal2: 0x58c4f0, rock: 0x3f84b4, rock2: 0x2b6390,
+      planet1: 0x4aa8e0, planet2: 0x2874b0, ring: 0x9fe0ff, mount1: 0x3a7fae, mount2: 0x2a6090 }) }
 ];
+
+// base speed grows with stage; the final 해왕성 stage is sized so the run lasts ~FINALE_SECONDS with either mode
+function stageSpeedBase(idx, mode) { return (mode === 'brave' ? 19.5 : 13.6) * (1 + 0.045 * idx); }
+function stageLen(idx) {
+  if (idx === STAGES.length - 1) return Math.round(stageSpeedBase(idx, G.mode) * FINALE_SECONDS);
+  return STAGE_LEN;
+}
 
 // ---------------------------------------------------------------- audio (Web Audio synth)
 const SFX = (function () {
@@ -270,8 +303,9 @@ const SFX = (function () {
 // ---------------------------------------------------------------- background music
 // Main loop (./assets/bgm.m4a) + 48s ending song (./assets/bgm_ending.m4a).
 // Starts on the first user gesture (여행 시작! click) so browser autoplay rules are respected.
-// STAGE 10 (목성) entry cross-fades from the main loop into the ending song (푸른뱀돌이송),
-// which keeps playing on the 엄마 재회 완주 화면; 다시 여행! / 타이틀로 fade back to the main loop.
+// STAGE 13 (해왕성) entry cross-fades from the main loop into the ending song (푸른뱀돌이송);
+// the stage is 48s long, so the song plays once (loop=false) and ends as Pluto is reached,
+// then loops (loop=true) on the 엄마 재회 완주 화면. 다시 여행! / 타이틀로 fade back to the main loop.
 // The HUD mute button / M key silences SFX + BGM together; pause pauses the music, over/clear lowers it.
 const BGM = (function () {
   const audio = new Audio('./assets/bgm.m4a');
@@ -308,14 +342,21 @@ const BGM = (function () {
     if (mode === 'ending') { if (endAudio.paused) playTrack(endAudio); }
     else if (audio.paused) playTrack(audio);
   }
-  // STAGE 10 entry: fade the main loop out while the 48s ending song fades in
-  function switchToEnding() {
-    if (mode === 'ending') return;
-    mode = 'ending';
-    try { endAudio.currentTime = 0; } catch (e) {}
-    endCur = 0;
-    endAudio.volume = 0;
-    if (started) playTrack(endAudio);
+  // STAGE 13 (해왕성) entry: fade the main loop out while the 48s ending song fades in.
+  // loop=false → 곡이 한 번만 흘러 마지막 스테이지가 끝날 무렵 노래도 끝납니다. 완주 화면에서는 loop=true 로 이어 재생.
+  function switchToEnding(loop) {
+    const loopOn = loop !== false;
+    if (mode !== 'ending') {
+      mode = 'ending';
+      try { endAudio.currentTime = 0; } catch (e) {}
+      endCur = 0;
+      endAudio.volume = 0;
+      endAudio.loop = loopOn;
+      if (started) playTrack(endAudio);
+    } else {
+      endAudio.loop = loopOn;
+      if (started && endAudio.paused) { try { endAudio.currentTime = 0; } catch (e) {} playTrack(endAudio); }
+    }
   }
   // back to the main loop (다시 여행! / 타이틀로 / 게임 오버)
   function switchToMain() {
@@ -347,6 +388,7 @@ const BGM = (function () {
     audio, endAudio, start, pause, resume, update, switchToEnding, switchToMain,
     setLevel(v) { target = v; },
     setEndLevel(v) { endTarget = v; },
+    setEndLoop(v) { endAudio.loop = !!v; },
     get started() { return started; },
     get mode() { return mode; },
     get target() { return target; },
