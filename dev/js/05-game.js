@@ -682,8 +682,13 @@ function updateCamera(dt) {
     camLookCur.lerp(_v3.set(0, 0.42, 0.15), 1 - Math.exp(-2.6 * dt));
     camera.lookAt(camLookCur);
     if (Math.abs(camera.fov - 40) > 0.05) { camera.fov = damp(camera.fov, 40, 3, dt); camera.updateProjectionMatrix(); }
+    // soft front fill from the camera side so the face/front of the snake is never in shade
+    fillLight.position.set(camera.position.x * 0.55 + 1.5, 4.0, camera.position.z * 0.62);
+    fillLight.intensity = damp(fillLight.intensity, 0.85, 4.5, dt);
     return;
   }
+  fillLight.position.set(G.px * 0.4 + 2, 3.2, 8.5);
+  fillLight.intensity = damp(fillLight.intensity, 0.30, 4.5, dt);
   G.camT = damp(G.camT, G.camTarget, 3.6, dt);
   if (Math.abs(G.camT - G.camTarget) < 0.001) G.camT = G.camTarget;
   const e = G.camT;

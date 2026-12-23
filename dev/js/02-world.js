@@ -19,6 +19,10 @@ scene.add(hemi);
 const dirLight = new THREE.DirectionalLight(0xfff6dd, 1.05);
 dirLight.position.set(4, 16, 6);
 scene.add(dirLight);
+// v5.2 front fill light — softly lights the snake's front/face in the title view (and gently lifts it in play)
+const fillLight = new THREE.DirectionalLight(0xeef9ff, 0);
+fillLight.position.set(6, 5, -10);
+scene.add(fillLight);
 
 // ---------------------------------------------------------------- shared geometry / materials
 const GEO = {

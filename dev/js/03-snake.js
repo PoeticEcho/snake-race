@@ -16,7 +16,7 @@ function buildSnake() {
       const light = rnd() < 0.5;
       g.fillStyle = light
         ? 'rgba(255,255,255,' + (alpha * (0.5 + rnd())).toFixed(3) + ')'
-        : 'rgba(40,110,205,' + (alpha * (0.5 + rnd())).toFixed(3) + ')';
+        : 'rgba(44,118,220,' + (alpha * (0.5 + rnd())).toFixed(3) + ')';
       const s = 0.8 + rnd() * 2.2;
       g.beginPath();
       g.ellipse(rnd() * w, rnd() * h, s, s * (0.5 + rnd() * 0.8), rnd() * Math.PI, 0, TAU);
@@ -129,7 +129,7 @@ function buildSnake() {
   const springTex = makeCanvas(SPR_W, SPR_H, (g, w, h) => {
     const rnd = rng(20261223);
     const txU = w / totalLen, tyU = h / (TAU * R_TUBE);
-    g.fillStyle = '#7ed0ff'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#94daff'; g.fillRect(0, 0, w, h);
     fiber(g, w, h, 4200, 0.05, rnd);
 
     const blob = (t, v, rWorld) => {
@@ -158,12 +158,12 @@ function buildSnake() {
         }
         g.closePath();
         const gr = g.createRadialGradient(cx - rx * 0.15, y0 - ry * 0.2, rx * 0.08, cx, y0, Math.max(rx, ry) * 1.15);
-        gr.addColorStop(0, '#2c8cee');
-        gr.addColorStop(0.65, '#1c78e2');
-        gr.addColorStop(1, '#156cd4');
+        gr.addColorStop(0, '#1e88ff');
+        gr.addColorStop(0.62, '#1478f2');
+        gr.addColorStop(1, '#0a54cc');
         g.fillStyle = gr; g.fill();
         g.lineWidth = 2.5;
-        g.strokeStyle = 'rgba(10, 70, 158, 0.42)';
+        g.strokeStyle = 'rgba(4, 48, 140, 0.5)';
         g.stroke();
       }
     };
@@ -195,7 +195,7 @@ function buildSnake() {
   // (sphere UV: u 0.25 = straight back (+z); canvas row = theta from top / pi * h)
   const headTex = makeCanvas(256, 256, (g, w, h) => {
     const rnd = rng(9811);
-    g.fillStyle = '#7ed0ff'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#94daff'; g.fillRect(0, 0, w, h);
     fiber(g, w, h, 2600, 0.055, rnd);
     const headBlob = (cu, thetaFrac, rx, ry) => {
       const cx = cu * w, cy = thetaFrac * h;
@@ -215,12 +215,12 @@ function buildSnake() {
       }
       g.closePath();
       const gr = g.createRadialGradient(cx - rx * 0.15, cy - ry * 0.2, rx * 0.08, cx, cy, Math.max(rx, ry) * 1.15);
-      gr.addColorStop(0, '#2c8cee');
-      gr.addColorStop(0.65, '#1c78e2');
-      gr.addColorStop(1, '#156cd4');
+      gr.addColorStop(0, '#1e88ff');
+      gr.addColorStop(0.62, '#1478f2');
+      gr.addColorStop(1, '#0a54cc');
       g.fillStyle = gr; g.fill();
       g.lineWidth = 2;
-      g.strokeStyle = 'rgba(10, 70, 158, 0.42)';
+      g.strokeStyle = 'rgba(4, 48, 140, 0.5)';
       g.stroke();
     };
     headBlob(0.264, 0.42, 23, 35);
@@ -240,12 +240,16 @@ function buildSnake() {
   bumpTex.repeat.set(2.5, 2.5);
 
   // ---------------------------------------------------------------- materials
-  const EM_BASE = new THREE.Color(0x0a2140);  // gentle lift so the plush keeps its sky blue in shade
-  const matSpring = new THREE.MeshStandardMaterial({ map: springTex, bumpMap: bumpTex, bumpScale: 0.012, roughness: 0.96, metalness: 0, emissive: EM_BASE.clone() });
-  const matHead = new THREE.MeshStandardMaterial({ map: headTex, bumpMap: bumpTex, bumpScale: 0.012, roughness: 0.96, metalness: 0, emissive: EM_BASE.clone() });
+  // v5.2 쨍한 하늘색: the plush partly self-glows with its own texture (emissiveMap) so the
+  // bright sky blue & cobalt spots stay true under any stage light (night / space / neptune),
+  // while the lit part (color) still gives soft 3D shading. Slightly lower roughness = clean highlight.
+  const EM_INT = 0.55;
+  const PLUSH_DIFF = 0xb4b4b4;
+  const matSpring = new THREE.MeshStandardMaterial({ map: springTex, emissiveMap: springTex, bumpMap: bumpTex, bumpScale: 0.012, roughness: 0.72, metalness: 0, color: PLUSH_DIFF, emissive: 0xffffff, emissiveIntensity: EM_INT });
+  const matHead = new THREE.MeshStandardMaterial({ map: headTex, emissiveMap: headTex, bumpMap: bumpTex, bumpScale: 0.012, roughness: 0.72, metalness: 0, color: PLUSH_DIFF, emissive: 0xffffff, emissiveIntensity: EM_INT });
   const matEye = new THREE.MeshBasicMaterial({ color: 0x15151d });
   const matMouth = new THREE.MeshBasicMaterial({ color: 0x1d2430 });
-  const matBlush = new THREE.MeshBasicMaterial({ color: 0xffa3c4, transparent: true, opacity: 0.32, depthWrite: false });
+  const matBlush = new THREE.MeshBasicMaterial({ color: 0xff8fa8, transparent: true, opacity: 0.55, depthWrite: false });
   const matLoop = new THREE.MeshStandardMaterial({ color: 0xd7e3ee, roughness: 0.7, metalness: 0 });
   const flashMats = [matSpring, matHead];
 
@@ -442,7 +446,10 @@ function buildSnake() {
   }
 
   function setFlash(f) {
-    for (const m of flashMats) m.emissive.setRGB(EM_BASE.r + f * 0.85, EM_BASE.g + f * 0.06, EM_BASE.b + f * 0.06);
+    for (const m of flashMats) {
+      m.emissive.setRGB(1, Math.max(0, 1 - f * 0.55), Math.max(0, 1 - f * 0.35));
+      m.emissiveIntensity = EM_INT + f * 0.95;
+    }
   }
 
   return { group, update, setFlash, reset };
