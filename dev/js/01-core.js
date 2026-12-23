@@ -266,6 +266,12 @@ const SFX = (function () {
       ns.forEach((f, i) => tone({ f0: f, f1: f, dur: 0.15, type: 'sine', peak: 0.2, delay: i * 0.055 }));
       tone({ f0: 2093, f1: 2637, dur: 0.28, type: 'sine', peak: 0.11, delay: 0.22 });
     },
+    record() {
+      // 최고점수 신기록: 가볍게 톡톡 올라가는 축하 상승 차임 (솔-도-미-솔)
+      const ns = [783.99, 1046.5, 1318.51, 1567.98];
+      ns.forEach((f, i) => tone({ f0: f, f1: f, dur: 0.14, type: 'triangle', peak: 0.19, delay: i * 0.07 }));
+      tone({ f0: 2093, f1: 2093, dur: 0.22, type: 'sine', peak: 0.09, delay: 0.28 });
+    },
     jump() {
       // 뱀돌이 보이스: 하이톤 2연속 "끼-끼!" (매번 살짝 다른 피치)
       const r = rand(0.93, 1.08);

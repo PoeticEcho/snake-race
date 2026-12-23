@@ -8,7 +8,7 @@ const G = {
   invuln: 0, hitFlash: 0, shake: 0,
   camTarget: 0, camT: 0, zScale: 1,
   stageVisual: 0, stageVisualPrev: 0, themeT: 1,
-  time: 0, best: { score: 0, stars: 0 }, firstPat: true
+  time: 0, best: { score: 0, stars: 0 }, firstPat: true, newRecord: false
 };
 try {
   const b = JSON.parse(localStorage.getItem('blue-snake-racing-best') || 'null');
@@ -25,6 +25,7 @@ let titleProps = null, titleDecor = null;
 let frameW = 390, frameH = 844;
 let lastT = performance.now();
 let lastBestStars = -1, lastGaugeN = -1, lastBoostState = '@';
+let lastHudBest = -1;
 let flashT = 0, flashDur = 0.3, flashStrength = 0;
 let toastTimer = 0;
 
@@ -32,6 +33,7 @@ let toastTimer = 0;
 const elTitle = $('#title'), elHud = $('#hud'), elControls = $('#controls');
 const elPause = $('#pause'), elOver = $('#over'), elClear = $('#clear');
 const elScore = $('#scoreVal'), elBestStars = $('#bestStars'), elHearts = $('#hearts');
+const elHudBest = $('#hudBest'), elBestScoreVal = $('#bestScoreVal');
 const elStageChip = $('#stageChip'), elTrack = $('#stageTrack'), elToast = $('#toast');
 const elCamBadge = $('#camBadge'), elCamBtn = $('#btnCam'), elMuteIcon = $('#muteIcon');
 const elGauge = $('#gauge'), elBoostBtn = $('#btnBoost'), elBoostLabel = $('#boostLabel');
@@ -120,7 +122,18 @@ function updateGaugeUI() {
   elSpeedFx.style.opacity = G.boostT > 0 ? '0.8' : '0';
 }
 function updateCamUI() {
-  elCamBadge.textContent = G.camTarget === 0 ? '2.5D' : '2D';
+  const label = G.camTarget === 0 ? '뒤에서' : '옆에서';
+  elCamBadge.textContent = label;
+  elCamBtn.setAttribute('aria-label', '시점 바꾸기 (지금 ' + label + ' 보기)');
+}
+// 플레이 중 최고점수 HUD: 기존 최고점수(>0)를 처음 넘으면 한 번만 신기록 연출
+function setBestHud(num) {
+  if (num !== lastHudBest) { lastHudBest = num; elBestScoreVal.textContent = num.toLocaleString(); }
+}
+function resetBestHud() {
+  elHudBest.classList.remove('new-record');
+  lastHudBest = -1;
+  setBestHud(G.best.score);
 }
 // 3레인 탭·스크럽 시각 피드백: 누른/지나간 구역에 잠깐 화살표·물결이 번쩍
 let laneFxTimer = 0;
@@ -290,6 +303,8 @@ function resetRun() {
   lastGaugeN = -1; lastBoostState = '@';
   updateGaugeUI();
   lastBestStars = -1;
+  G.newRecord = false;
+  resetBestHud();
   snake.group.position.set(0, 0, 0);
   snake.group.rotation.set(0, 0, 0);
   snake.setFlash(0);
@@ -330,6 +345,7 @@ function goTitle() {
   G.state = 'title';
   snapTitleCamera();
   updateTitleRecord();
+  resetBestHud();
   updateCamUI();
   updateStageUI();
   elSpeedFx.style.opacity = '0';
@@ -362,6 +378,7 @@ function saveBest() {
   if (newScore) G.best.score = sc;
   if (newStars) G.best.stars = G.stars;
   try { localStorage.setItem('blue-snake-racing-best', JSON.stringify(G.best)); } catch (e) {}
+  setBestHud(Math.max(G.best.score, sc));
   return { newScore, newStars };
 }
 function gameOver() {
@@ -452,7 +469,7 @@ function toggleCam() {
   onCameraSwitch(G.camTarget === 1);
   updateCamUI();
   SFX.whoosh();
-  showToast(G.camTarget === 1 ? '📷 2D 횡스크롤 뷰' : '📷 2.5D 등 뒤 뷰', 'small', 1100);
+  showToast(G.camTarget === 1 ? '📷 옆에서 보기' : '📷 뒤에서 보기', 'small', 1100);
   burst(G.px, 1.0, 0, 0xffffff, 6, 2.6, 0.07);
 }
 function toggleMute() {
@@ -558,6 +575,14 @@ function onStageChange(idx) {
 function updateHudLive() {
   const si = Math.floor(G.score);
   if (si !== G.scoreInt) { G.scoreInt = si; elScore.textContent = si.toLocaleString(); }
+  // 기존 최고점수(>0)를 처음 넘는 순간: 황금빛 펄스 + 토스트 + 축하 상승 차임 (런당 1번)
+  if (G.best.score > 0 && !G.newRecord && si > G.best.score) {
+    G.newRecord = true;
+    elHudBest.classList.add('new-record');
+    showToast('🎉 최고점수 신기록!', false, 1900);
+    SFX.record();
+  }
+  setBestHud(Math.max(G.best.score, si));
   const bs = Math.max(G.best.stars, G.stars);
   if (bs !== lastBestStars) { lastBestStars = bs; elBestStars.textContent = bs; }
   updateGaugeUI();
@@ -983,6 +1008,7 @@ function init() {
   updateCamUI();
   updateStageUI();
   updateTitleRecord();
+  resetBestHud();
   showOnly('title');
   stopEndingVideo();
   snake.group.position.set(0, 0, 0);
