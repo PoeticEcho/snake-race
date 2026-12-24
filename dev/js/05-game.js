@@ -12,7 +12,10 @@ const G = {
   // ---- v6: 콤보 · 리액션 · 보너스 · 배지
   combo: 0, comboT: 0, maxCombo: 0, runTime: 0, heartsPicked: 0, hits: 0,
   bonus: { active: false, t: 0, dur: 11, stars: 0, coins: 0, score0: 0, resultT: 0 },
-  bonusPlayed: 0, bonusStars: 0, badges: []
+  bonusPlayed: 0, bonusStars: 0, badges: [],
+  // ---- v7: 엄마의 특수 쿠키 버프(스피드·자석·방패) · 충돌 유예 · 아슬아슬 통과
+  buffs: { speed: 0, magnet: 0, shield: 0 },
+  cookiesPicked: 0, shieldsBlocked: 0, nearMisses: 0
 };
 try {
   const b = JSON.parse(localStorage.getItem('blue-snake-racing-best') || 'null');
@@ -54,6 +57,8 @@ const elComboChip = $('#comboChip'), elComboVal = $('#comboVal');
 const elSay = $('#snakeSay'), elSayText = $('#snakeSayText');
 const elClearBadges = $('#clearBadges'), elOverBadges = $('#overBadges');
 const elBtnSaveCard = $('#btnSaveCard'), elBtnSaveCardOver = $('#btnSaveCardOver');
+// ---- v7
+const elVig = $('#fx-vignette'), elVigGold = $('#fx-vig-gold'), elBuffBar = $('#buffBar');
 
 // ---------------------------------------------------------------- ending video (엄마 재회)
 function playEndingVideo() {
@@ -130,7 +135,7 @@ function updateGaugeUI() {
     elBoostBtn.classList.toggle('active', st === 'active');
     elBoostLabel.textContent = st === 'active' ? '부스트 중!' : (st === 'ready' ? '터치 발동!' : '부스트');
   }
-  elSpeedFx.style.opacity = G.boostT > 0 ? '0.8' : '0';
+  elSpeedFx.style.opacity = (G.boostT > 0 || (G.buffs && G.buffs.speed > 0)) ? '0.8' : '0';
 }
 function updateCamUI() {
   const label = G.camTarget === 0 ? '뒤에서' : '옆에서';
@@ -304,6 +309,154 @@ function updateSnakeSay() {
   elSay.style.top = clamp(sy, 200, frameH - 140).toFixed(1) + 'px';
 }
 
+// ---------------------------------------------------------------- v7 엄마의 특수 쿠키 (⚡ 스피드 · 🧲 자석 · 🛡️ 방패)
+// 스테이지마다 랜덤 2개(종류 겹침 없음) 스폰. 획득하면 달콤한 차임 + 말풍선 + HUD 버프 게이지.
+// ⚡ 스피드 4.5초: 속도 ×1.5 · 장애물 무적 돌파(튕겨 나감) · 종료 1초 전 깜빡 예고
+// 🧲 자석 7.0초: 주변 모든 레인의 별·하트·코인을 뱀돌이 쪽으로 끌어당김 + 파동 링
+// 🛡️ 방패: 충돌 1회를 막는 파스텔 방울 쉴드(깨지면 0.9초 무적 + 반짝 파티클)
+const shieldBubble = new THREE.Mesh(
+  new THREE.SphereGeometry(1, 24, 16),
+  new THREE.MeshBasicMaterial({ color: 0xa8e8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.FrontSide })
+);
+shieldBubble.visible = false;
+scene.add(shieldBubble);
+const shieldHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: HALO_TEX, color: 0xffc2e6, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+shieldHalo.scale.set(4.0, 4.6, 1);
+shieldHalo.visible = false;
+scene.add(shieldHalo);
+const magnetFX = new THREE.Group();
+magnetFX.visible = false;
+scene.add(magnetFX);
+const magnetRings = [];
+for (let i = 0; i < 3; i++) {
+  const mat = new THREE.MeshBasicMaterial({ color: i % 2 ? 0xff9fd0 : 0x8fe8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const m = new THREE.Mesh(new THREE.TorusGeometry(1, 0.04, 6, 44), mat);
+  m.rotation.x = -Math.PI / 2;
+  magnetFX.add(m);
+  magnetRings.push(m);
+}
+const magnetHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: HALO_TEX, color: 0xff9fd0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+magnetHalo.scale.set(3.8, 3.8, 1);
+magnetHalo.visible = false;
+scene.add(magnetHalo);
+const snakeShadow = acquireShadow();
+snakeShadow.visible = true;
+
+let buffDomKey = '';
+function updateBuffHUD() {
+  if (!elBuffBar) return;
+  const playing = G.state === 'playing';
+  const sp = playing ? G.buffs.speed : 0, mg = playing ? G.buffs.magnet : 0, sh = playing ? G.buffs.shield : 0;
+  const active = sp > 0 || mg > 0 || sh > 0;
+  elBuffBar.classList.toggle('show', active);
+  const key = (sp > 0 ? 's' : '') + (mg > 0 ? 'm' : '') + (sh > 0 ? 'd' : '');
+  if (key !== buffDomKey) {
+    buffDomKey = key;
+    let h = '';
+    if (sp > 0) h += '<div class="buff speed" id="buffSpeed"><span class="bi">⚡</span><span class="bn">스피드</span><span class="bb"><i id="buffSpeedBar"></i></span></div>';
+    if (mg > 0) h += '<div class="buff magnet" id="buffMagnet"><span class="bi">🧲</span><span class="bn">자석</span><span class="bb"><i id="buffMagnetBar"></i></span></div>';
+    if (sh > 0) h += '<div class="buff shield" id="buffShield"><span class="bi">🛡️</span><span class="bn">방패</span><span class="bd">1회</span></div>';
+    elBuffBar.innerHTML = h;
+  }
+  if (sp > 0) {
+    const b = document.getElementById('buffSpeed'), i = document.getElementById('buffSpeedBar');
+    if (b) { b.classList.toggle('ending', sp <= 1.0); if (i) i.style.width = (clamp(sp / COOKIE_DUR.speed, 0, 1) * 100).toFixed(1) + '%'; }
+  }
+  if (mg > 0) {
+    const b = document.getElementById('buffMagnet'), i = document.getElementById('buffMagnetBar');
+    if (b) { b.classList.toggle('ending', mg <= 1.0); if (i) i.style.width = (clamp(mg / COOKIE_DUR.magnet, 0, 1) * 100).toFixed(1) + '%'; }
+  }
+}
+
+function activateCookie(type, it, gz) {
+  const x = it ? it.x : G.px, y = it ? it.baseY : 1.0;
+  cookiePicked++; G.cookiesPicked++;
+  if (type === 'speed') {
+    G.buffs.speed = COOKIE_DUR.speed;
+    SFX.cookie();
+    flash('#ffe9a8', 0.55, 0.35);
+    G.shake = Math.max(G.shake, 0.28);
+    burst(x, y, gz, 0xffd23a, 16, 5.4, 0.11);
+    burst(x, y, gz, 0x9fe8ff, 12, 4.6, 0.10);
+    floaty(x, y + 0.75, gz, '⚡ 스피드!', 'big');
+    showToast('엄마의 스피드 쿠키! ⚡', 'small', 1300);
+    saySnake('엄마 쿠키다! 스피드!', 1350);
+  } else if (type === 'magnet') {
+    G.buffs.magnet = COOKIE_DUR.magnet;
+    SFX.cookie();
+    flash('#ffd6ec', 0.45, 0.35);
+    burst(x, y, gz, 0xff8fc0, 16, 5.0, 0.11);
+    burst(x, y, gz, 0x8fe8ff, 10, 4.4, 0.10);
+    floaty(x, y + 0.75, gz, '🧲 자석!', 'big');
+    showToast('엄마의 자석 쿠키! 🧲', 'small', 1300);
+    saySnake('자석 쿠키! 별 모여라!', 1350);
+  } else {
+    SFX.cookie();
+    if (G.buffs.shield > 0) {
+      G.score += 300;
+      floaty(x, y + 0.75, gz, '+300', 'big');
+      showToast('방패 쿠키! 방패 강화 +300 ✨', 'small', 1300);
+    } else {
+      G.buffs.shield = 1;
+      flash('#d6f4ff', 0.45, 0.35);
+      floaty(x, y + 0.75, gz, '🛡️ 방패!', 'big');
+      showToast('엄마의 방패 쿠키! 🛡️', 'small', 1300);
+    }
+    burst(x, y, gz, 0x9fe8ff, 14, 4.8, 0.11);
+    burst(x, y, gz, 0xffc2e6, 10, 4.2, 0.10);
+    saySnake('방패 쿠키! 든든해!', 1350);
+  }
+  if (snake && snake.bounce) snake.bounce(3.8);
+  updateBuffHUD();
+}
+
+// v7 3D 버프 연출 + 뱀돌이 접지 그림자 (매 프레임)
+function updateV7Visuals(dt) {
+  const playing = G.state === 'playing';
+  // 뱀돌이 그림자: 점프하면 작고 옅게(체공 높이가 한눈에!), 슬라이드하면 납작하게 넓게
+  const air = clamp(G.py / 1.7, 0, 1);
+  const sl = G.slideVis || 0;
+  if (G.state === 'title') {
+    snakeShadow.visible = true;
+    placeShadow(snakeShadow, 0, 0.02, 1.42, 1.12, 0.42);
+  } else if (playing || G.state === 'paused') {
+    snakeShadow.visible = true;
+    const w = lerp(1.48 - 0.14 * sl, 0.80, air);
+    const d = lerp(1.16 - 0.24 * sl, 0.62, air);
+    const op = lerp(0.58, 0.16, air);
+    placeShadow(snakeShadow, G.px, 0, w, d, op);
+  } else {
+    snakeShadow.visible = false;
+  }
+  // 방패 방울
+  const shOn = playing && G.buffs.shield > 0;
+  shieldBubble.visible = shOn;
+  shieldHalo.visible = shOn;
+  if (shOn) {
+    const pulse = 1 + Math.sin(G.time * 5.2) * 0.035;
+    shieldBubble.position.set(G.px, 1.25 + G.py, 0);
+    shieldBubble.scale.set(1.42 * pulse, 1.58 * pulse, 1.34 * pulse);
+    shieldBubble.material.opacity = 0.13 + 0.04 * Math.sin(G.time * 5.2 + 1);
+    shieldHalo.position.set(G.px, 1.25 + G.py, 0);
+    shieldHalo.material.opacity = 0.08 + 0.03 * Math.sin(G.time * 4.4);
+  }
+  // 자석 파동 링
+  const mgOn = playing && G.buffs.magnet > 0;
+  magnetFX.visible = mgOn;
+  magnetHalo.visible = mgOn;
+  if (mgOn) {
+    magnetFX.position.set(G.px, 0.9 + G.py, 0.1);
+    for (let i = 0; i < magnetRings.length; i++) {
+      const ph = ((G.time * 0.9 + i / magnetRings.length) % 1);
+      const r = 0.7 + ph * 3.6;
+      magnetRings[i].scale.set(r, r, 1);
+      magnetRings[i].material.opacity = (1 - ph) * 0.34;
+    }
+    magnetHalo.position.set(G.px, 1.25 + G.py, 0);
+    magnetHalo.material.opacity = 0.07 + 0.03 * Math.sin(G.time * 6.2);
+  }
+}
+
 // ---------------------------------------------------------------- v6 무지개 별비 보너스 (STAGE 4 산 끝 → STAGE 5 우주 진입 전)
 const BONUS_DURATION = 11;   // 초
 const BONUS_STAGE = 3;       // STAGE 4 · 산 (0-based)
@@ -340,6 +493,7 @@ function startBonus() {
   resetBonusSpawn();
   clearHeartItems();
   stageHeartSpawned = true;
+  cookiePlan = [];                      // v7 보너스 구간에는 엄마의 쿠키 없음
   nextPatternDist = G.dist + 9999;   // 보너스 동안 일반 장애물 패턴 정지 (끝나면 다시 맞춰 준다)
   G.combo = 0; G.comboT = 0; updateComboUI(false);
   elFxBonus.classList.add('on');
@@ -470,6 +624,92 @@ function fmtRunTime(sec) {
   const m = Math.floor(sec / 60), s = sec % 60;
   return m > 0 ? m + '분 ' + pad2(s) + '초' : s + '초';
 }
+// ---- v7 카드 일러스트 도우미: 하트뿅뿅 · 벡터 배지 아이콘
+function cardHeartPath(g, cx, cy, s) {
+  g.beginPath();
+  g.moveTo(cx, cy + s * 0.62);
+  g.bezierCurveTo(cx - s * 1.15, cy - s * 0.10, cx - s * 0.62, cy - s * 0.95, cx, cy - s * 0.20);
+  g.bezierCurveTo(cx + s * 0.62, cy - s * 0.95, cx + s * 1.15, cy - s * 0.10, cx, cy + s * 0.62);
+  g.closePath();
+}
+function cardHeart(g, cx, cy, s, rot, col, col2, glowCol, alpha) {
+  g.save();
+  g.globalAlpha = alpha == null ? 1 : alpha;
+  g.translate(cx, cy);
+  g.rotate(rot || 0);
+  if (glowCol) {
+    const gr = g.createRadialGradient(0, 0, s * 0.1, 0, 0, s * 2.0);
+    gr.addColorStop(0, glowCol); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(0, 0, s * 2.0, 0, TAU); g.fill();
+  }
+  cardHeartPath(g, 0, 0, s);
+  const hg = g.createLinearGradient(-s, -s, s * 0.6, s);
+  hg.addColorStop(0, col); hg.addColorStop(1, col2 || col);
+  g.fillStyle = hg; g.fill();
+  g.lineWidth = Math.max(2.2, s * 0.075); g.strokeStyle = 'rgba(255,255,255,.9)'; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.75)';
+  g.beginPath(); g.ellipse(-s * 0.36, -s * 0.34, s * 0.16, s * 0.09, -0.6, 0, TAU); g.fill();
+  g.restore();
+}
+function drawBadgeIcon(g, icon, cx, cy, size) {
+  const u = size / 30;
+  g.save();
+  g.translate(cx, cy); g.scale(u, u);
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  if (icon === '🚀') {
+    g.fillStyle = '#ff9f1a';
+    g.beginPath(); g.moveTo(-4, 8); g.quadraticCurveTo(-9, 16, 0, 22); g.quadraticCurveTo(9, 16, 4, 8); g.closePath(); g.fill();
+    g.fillStyle = '#fff3a0';
+    g.beginPath(); g.moveTo(-2, 10); g.quadraticCurveTo(-4, 15, 0, 19); g.quadraticCurveTo(4, 15, 2, 10); g.closePath(); g.fill();
+    g.fillStyle = '#f4f8ff'; g.strokeStyle = '#2a4a8a'; g.lineWidth = 2.4;
+    g.beginPath(); g.moveTo(0, -19); g.quadraticCurveTo(9, -9, 7, 9); g.lineTo(-7, 9); g.quadraticCurveTo(-9, -9, 0, -19); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#e8423f';
+    g.beginPath(); g.moveTo(0, -19); g.quadraticCurveTo(6, -12, 6, -6); g.lineTo(-6, -6); g.quadraticCurveTo(-6, -12, 0, -19); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(-7, 2); g.lineTo(-13, 10); g.lineTo(-7, 9); g.closePath(); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(7, 2); g.lineTo(13, 10); g.lineTo(7, 9); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#5cc8ff'; g.beginPath(); g.arc(0, -3, 3.2, 0, TAU); g.fill(); g.strokeStyle = '#2a4a8a'; g.lineWidth = 1.6; g.stroke();
+  } else if (icon === '👑') {
+    g.fillStyle = '#ffc928'; g.strokeStyle = '#8a5200'; g.lineWidth = 2.4;
+    g.beginPath(); g.moveTo(-13, 9); g.lineTo(-15, -8); g.lineTo(-7, 0); g.lineTo(0, -13); g.lineTo(7, 0); g.lineTo(15, -8); g.lineTo(13, 9); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#e8423f'; g.beginPath(); g.arc(0, 2, 2.6, 0, TAU); g.fill();
+    g.fillStyle = '#3fa9ff'; g.beginPath(); g.arc(-8, 3, 2, 0, TAU); g.fill();
+    g.beginPath(); g.arc(8, 3, 2, 0, TAU); g.fill();
+  } else if (icon === '🌈') {
+    const cols = ['#ff4d6d', '#ff9f43', '#ffe14a', '#4ade80', '#3fa9ff', '#8b6bff'];
+    g.lineWidth = 2.8;
+    cols.forEach((c, i) => { g.strokeStyle = c; g.beginPath(); g.arc(0, 8, 16 - i * 2.5, Math.PI, TAU); g.stroke(); });
+  } else if (icon === '🔥') {
+    g.fillStyle = '#ff6a1a'; g.strokeStyle = '#8a2c00'; g.lineWidth = 2.2;
+    g.beginPath(); g.moveTo(0, -16); g.bezierCurveTo(9, -6, 13, 1, 10, 9); g.bezierCurveTo(7, 16, -7, 16, -10, 9); g.bezierCurveTo(-13, 1, -6, -2, -4, -8); g.bezierCurveTo(-2, -4, 0, -6, 0, -16); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#ffe14a'; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(5, 5, 6, 10, 0, 13); g.bezierCurveTo(-6, 10, -5, 5, -3, 1); g.closePath(); g.fill();
+  } else if (icon === '🌟' || icon === '⭐') {
+    g.fillStyle = '#ffd23a'; g.strokeStyle = '#8a5200'; g.lineWidth = 2.4;
+    g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5; const r = i % 2 ? 6.5 : 15; const x = Math.cos(a) * r, y = Math.sin(a) * r + 1; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.closePath(); g.fill(); g.stroke();
+  } else if (icon === '❤️') {
+    g.fillStyle = '#ff4d6d'; g.strokeStyle = '#8a1735'; g.lineWidth = 2.2;
+    cardHeartPath(g, 0, 1, 15); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.ellipse(-5, -4, 3, 1.8, -0.6, 0, TAU); g.fill();
+  } else if (icon === '💪') {
+    g.fillStyle = '#ffc88a'; g.strokeStyle = '#8a5200'; g.lineWidth = 2.4;
+    g.beginPath(); g.roundRect(-13, 1, 20, 11, 5); g.fill(); g.stroke();
+    g.beginPath(); g.arc(6, -4, 8, 0, TAU); g.fill(); g.stroke();
+    g.beginPath(); g.arc(11, 4, 6, 0, TAU); g.fill(); g.stroke();
+  } else if (icon === '🪙') {
+    g.fillStyle = '#ffd23a'; g.strokeStyle = '#8a5200'; g.lineWidth = 2.4;
+    g.beginPath(); g.arc(0, 0, 14, 0, TAU); g.fill(); g.stroke();
+    g.strokeStyle = '#c98a00'; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 10.5, 0, TAU); g.stroke();
+    g.fillStyle = '#c98a00';
+    g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5; const r = i % 2 ? 2.8 : 6.5; const x = Math.cos(a) * r, y = Math.sin(a) * r; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.closePath(); g.fill();
+  } else {
+    g.fillStyle = '#ffd23a'; g.strokeStyle = '#8a5200'; g.lineWidth = 2;
+    g.beginPath(); g.arc(0, 0, 12, 0, TAU); g.fill(); g.stroke();
+  }
+  g.restore();
+}
 async function buildCertificate(kind) {
   const isClear = kind !== 'over';
   const W = 1080, H = 1350;
@@ -535,19 +775,59 @@ async function buildCertificate(kind) {
   tg.addColorStop(0, '#fffbc0'); tg.addColorStop(0.5, '#ffd23a'); tg.addColorStop(1, '#ff8f1f');
   text(isClear ? '태양계 완주!' : '태양계 여행 기록', W / 2, 190, isClear ? 108 : 92, tg, 'center', '#ffffff', 16);
 
-  // ---- 캐릭터: 완주는 엄마와 재회, 게임 오버는 뱀돌이 혼자 (제목·점수 카드와 겹치지 않는 높이)
+  // ---- v7 히어로: 완주는 엄마와 푸른뱀돌이가 서로 마주 보고 하트뿅뿅! (게임 오버는 뱀돌이 혼자)
+  // 따뜻한 파스텔 글로우
+  blob(W / 2, 470, 470, 'rgba(255,170,210,.30)', 'rgba(255,170,210,0)');
+  blob(W / 2, 520, 330, 'rgba(255,232,170,.26)', 'rgba(255,232,170,0)');
   if (isClear && imgMom) {
-    blob(720, 520, 235, 'rgba(255,220,140,.34)', 'rgba(255,220,140,0)');
-    const mw = 320, mh = mw * (imgMom.naturalHeight / imgMom.naturalWidth);
-    g.drawImage(imgMom, 760 - mw / 2, 738 - mh, mw, mh);
+    // 엄마 뱀은 좌우를 뒤집어 왼쪽(뱀돌이 쪽)을 바라보게 — 두 캐릭터가 눈을 맞춘다
+    blob(745, 520, 270, 'rgba(255,205,120,.42)', 'rgba(255,205,120,0)');
+    const mw = 332, mh = mw * (imgMom.naturalHeight / imgMom.naturalWidth);
+    g.save();
+    g.translate(748, 744); g.rotate(-0.085); g.scale(-1, 1);
+    g.drawImage(imgMom, -mw / 2, -mh, mw, mh);
+    g.restore();
   }
   if (imgSnake) {
-    blob(isClear ? 360 : W / 2, 520, 225, 'rgba(140,215,255,.36)', 'rgba(140,215,255,0)');
-    const sw = 330, sh = sw * (imgSnake.naturalHeight / imgSnake.naturalWidth);
-    const sx = (isClear ? 360 : W / 2) - sw / 2, sy = 738 - sh;
-    g.drawImage(imgSnake, sx, sy, sw, sh);
+    blob(isClear ? 335 : W / 2, 520, 265, 'rgba(140,215,255,.42)', 'rgba(140,215,255,0)');
+    const sw = isClear ? 340 : 330, sh = sw * (imgSnake.naturalHeight / imgSnake.naturalWidth);
+    if (isClear) {
+      g.save();
+      g.translate(335, 744); g.rotate(0.085);
+      g.drawImage(imgSnake, -sw / 2, -sh, sw, sh);
+      g.restore();
+    } else {
+      g.drawImage(imgSnake, W / 2 - sw / 2, 738 - sh, sw, sh);
+    }
   }
-  if (isClear) emoji('💙', 548, 452, 54);
+  if (isClear) {
+    // 하트뿅뿅: 눈을 마주친 두 캐릭터 사이에서 분홍·빨강 하트가 팡팡 떠오른다
+    let hs = 918273;
+    const hr = () => { hs = (Math.imul(hs, 1664525) + 1013904223) >>> 0; return hs / 4294967296; };
+    const HCOLS = [['#ff7aa8', '#ff3d7f'], ['#ff5a7a', '#e0264c'], ['#ffb3d1', '#ff7aa8'], ['#ff4d6d', '#c9184a'], ['#ff9ec4', '#ff5c9a']];
+    // 큰 하트 하나가 두 머리 사이 한가운데
+    cardHeart(g, 540, 428, 46, -0.06, '#ff6b9a', '#ff2d6f', 'rgba(255,110,160,.55)', 1);
+    // 위로 솟는 하트 분수
+    for (let i = 0; i < 24; i++) {
+      const t = i / 23;
+      const y = 505 - t * 225 + (hr() - 0.5) * 26;
+      const spread = 44 + t * 150;
+      const x = 540 + (hr() * 2 - 1) * spread;
+      const s = (15 + hr() * 22) * (1 - 0.18 * t);
+      const c = HCOLS[i % HCOLS.length];
+      cardHeart(g, x, y, s, (hr() - 0.5) * 0.7, c[0], c[1], 'rgba(255,120,170,.30)', 0.95);
+    }
+    // 양옆에도 작은 하트·반짝이
+    const sideHearts = [[150, 322, 27, 1], [928, 330, 30, 2], [205, 548, 22, 3], [878, 556, 24, 0], [318, 292, 17, 4], [760, 286, 18, 1]];
+    for (const h of sideHearts) { const c = HCOLS[h[3] % HCOLS.length]; cardHeart(g, h[0], h[1], h[2], (hr() - 0.5) * 0.6, c[0], c[1], 'rgba(255,120,170,.28)', 0.95); }
+    for (let i = 0; i < 22; i++) {
+      const x = 230 + hr() * 620, y = 280 + hr() * 270, r = 3 + hr() * 6;
+      g.save(); g.translate(x, y); g.rotate((hr() - 0.5) * 0.6);
+      g.fillStyle = i % 2 ? 'rgba(255,236,246,.95)' : 'rgba(255,250,200,.95)';
+      g.beginPath(); g.moveTo(0, -r * 1.9); g.quadraticCurveTo(0, 0, r * 1.9, 0); g.quadraticCurveTo(0, 0, 0, r * 1.9); g.quadraticCurveTo(0, 0, -r * 1.9, 0); g.quadraticCurveTo(0, 0, 0, -r * 1.9); g.fill();
+      g.restore();
+    }
+  }
 
   // ---- 최종 점수 카드
   g.save();
@@ -578,17 +858,17 @@ async function buildCertificate(kind) {
     text(t[2], x + tw / 2, y + 98, 34, '#ffffff');
   });
 
-  // ---- 획득 배지 (최대 4개, 두 줄)
+  // ---- 획득 배지 (최대 4개, 두 줄) — v7: 옅게 보이던 이모지 대신 선명한 벡터 아이콘
   text('획득 배지', W / 2, 1078, 29, '#bfe3ff');
   const rows = [];
   let row = [], rowW = 0;
-  const padX = 24, bh = 52, gap = 12;
-  g.font = '32px ' + FONT;
+  const padX = 18, bh = 54, gap = 12, ICON_S = 30, iconGap = 6;
+  g.font = '31px ' + FONT;
   for (const b of badges) {
-    const label = b.icon + ' ' + b.label;
-    const w = g.measureText(label).width + padX * 2;
-    if (row.length && rowW + gap + w > W - 140) { rows.push(row); row = []; rowW = 0; }
-    row.push({ label, w });
+    const tw = g.measureText(b.label).width;
+    const w = padX * 2 + ICON_S + iconGap + tw;
+    if (row.length && rowW + gap + w > W - 110) { rows.push(row); row = []; rowW = 0; }
+    row.push({ b, w, tw });
     rowW += (row.length > 1 ? gap : 0) + w;
   }
   if (row.length) rows.push(row);
@@ -600,11 +880,12 @@ async function buildCertificate(kind) {
       g.save();
       cardRR(g, x, y, it.w, bh, bh / 2);
       const kg = g.createLinearGradient(0, y, 0, y + bh);
-      kg.addColorStop(0, '#fff8da'); kg.addColorStop(1, '#ffe39a');
+      kg.addColorStop(0, '#fffbe6'); kg.addColorStop(0.55, '#ffe9a8'); kg.addColorStop(1, '#ffd66e');
       g.fillStyle = kg; g.fill();
-      g.lineWidth = 3; g.strokeStyle = '#ffd35a'; g.stroke();
+      g.lineWidth = 3.5; g.strokeStyle = '#e8a300'; g.stroke();
       g.restore();
-      text(it.label, x + it.w / 2, y + bh / 2 + 1, 32, '#7a4a00');
+      drawBadgeIcon(g, it.b.icon, x + padX + ICON_S / 2, y + bh / 2, ICON_S);
+      text(it.b.label, x + padX + ICON_S + iconGap, y + bh / 2 + 1, 31, '#6a3a00', 'left');
       x += it.w + gap;
     }
   });
@@ -717,13 +998,18 @@ function resetRun() {
   G.combo = 0; G.comboT = 0; G.maxCombo = 0; G.runTime = 0; G.heartsPicked = 0; G.hits = 0;
   G.bonus = { active: false, t: 0, dur: BONUS_DURATION, stars: 0, coins: 0, score0: 0, resultT: 0 };
   G.bonusPlayed = 0; G.bonusStars = 0; G.badges = [];
+  // v7
+  G.buffs = { speed: 0, magnet: 0, shield: 0 };
+  G.cookiesPicked = 0; G.shieldsBlocked = 0; G.nearMisses = 0;
   hideBonusUi();
   resetBonusSpawn();
   playTap.t = -1e9; playTap.lane = 0;
   clearItems();
   resetHeartSpawn();
+  resetCookieSpawn();
   nextPatternDist = 24;
   G.firstPat = true;
+  planStageCookies(0, 0, stageLen(0));   // v7: 첫 스테이지에도 엄마의 쿠키 2개
   applyTheme();
   decorSetTheme(0, true);
   setTitleModeVisuals(false);
@@ -762,6 +1048,8 @@ function goTitle() {
   stopEndingVideo();
   BGM.switchToMain(); BGM.setLevel(0.30);
   G.boostT = 0; G.boostGauge = 0; G.invuln = 0; G.sliding = 0; G.slideVis = 0; G.py = 0; G.vy = 0; G.onGround = true;
+  G.buffs = { speed: 0, magnet: 0, shield: 0 };
+  cookiePlan = [];
   G.camTarget = 0; G.camT = 0; G.zScale = 1;
   G.stageVisual = 0; G.stageVisualPrev = 0; G.themeT = 1; G.stage = 0;
   G.px = 0;
@@ -929,9 +1217,19 @@ function selectMode(mode) {
 function collectItem(it, i) {
   const isCoin = it.kind === 'coin';
   const gz = (G.dist - it.distAt) * G.zScale;
+  // v7 엄마의 특수 쿠키
+  const ckType = COOKIE_FOR_KIND[it.kind];
+  if (ckType) {
+    activateCookie(ckType, it, gz);
+    it.dead = true;
+    releaseItem(it);
+    items.splice(i, 1);
+    return;
+  }
   const inBonus = G.bonus.active;
-  // 점수 배율: 부스트 ×2 · 콤보(3/5/10+) ×1.2/1.5/2.0 · 별비 보너스 ×2
-  const mult = (G.boostT > 0 ? 2 : 1) * comboMult() * (inBonus ? 2 : 1);
+  const fast = G.boostT > 0 || G.buffs.speed > 0;
+  // 점수 배율: 부스트·스피드 ×2 · 콤보(3/5/10+) ×1.2/1.5/2.0 · 별비 보너스 ×2
+  const mult = (fast ? 2 : 1) * comboMult() * (inBonus ? 2 : 1);
   if (isCoin) {
     G.coins++; G.score += 20 * mult;
     if (G.boostT <= 0) G.boostGauge = Math.min(100, G.boostGauge + 2);
@@ -972,6 +1270,26 @@ function collectItem(it, i) {
   updateGaugeUI();
 }
 function hitItem(it, i) {
+  // v7 방패 쿠키: 충돌 1회를 완벽히 막아 준다 — 방울이 깨지며 짧은 무적(0.9초) + 반짝 파티클
+  if (G.buffs.shield > 0) {
+    G.buffs.shield = 0;
+    G.invuln = Math.max(G.invuln, 0.9);
+    G.shieldsBlocked++;
+    G.shake = Math.max(G.shake, 0.55);
+    SFX.shieldBreak();
+    burst(it.x, 1.0, 0, 0x9fe8ff, 16, 5.4, 0.12);
+    burst(it.x, 1.0, 0, 0xffc2e6, 12, 4.6, 0.11);
+    burst(G.px, 1.2, 0.2, 0xffffff, 8, 3.4, 0.09);
+    floaty(G.px, 2.55, 0.2, '🛡️ 방패가 막았어!', 'heart');
+    showToast('방패가 막아냈어요! 🛡️', 'small', 1100);
+    saySnake('방패가 막았어!', 1100);
+    if (snake && snake.bounce) snake.bounce(4.2);
+    it.dead = true;
+    releaseItem(it);
+    items.splice(i, 1);
+    updateBuffHUD();
+    return;
+  }
   G.hearts--; G.invuln = 1.7; G.shake = 1.0; G.hitFlash = 1; G.hits++;
   G.hitLog = (G.hitLog || []).slice(-11);
   G.hitLog.push({ k: it.kind, ln: it.lane, dz: +(G.dist - it.distAt).toFixed(2), py: +G.py.toFixed(2), sl: +G.sliding.toFixed(2), sp: +G.speed.toFixed(1), st: G.stage, cam: G.camTarget, d: +G.dist.toFixed(1) });
@@ -987,12 +1305,16 @@ function hitItem(it, i) {
   else { showToast(G.hearts === 1 ? '앗! 생명 1개 남았어요!' : '앗! 부딪혔어요!', 'small', 900); }
 }
 function smashItem(it, i) {
-  burst(it.x, 1.0, 0, 0xffe066, 8, 4.5, 0.11);
+  // v7 스피드 쿠키·부스트 돌파: 장애물이 튕겨 나가며 반짝 조각이 터진다
+  const fastCookie = G.buffs.speed > 0 && G.boostT <= 0;
+  burst(it.x, 1.0, 0, fastCookie ? 0xffe066 : 0xffe066, 10, 5.0, 0.11);
+  if (fastCookie) { burst(it.x, 1.1, 0, 0xff9ec4, 6, 4.2, 0.10); burst(it.x, 0.9, 0, 0x9fe8ff, 6, 4.2, 0.10); }
   G.score += 30;
   it.dead = true;
   releaseItem(it);
   items.splice(i, 1);
   floaty(it.x, 1.3, 0, '+30', 'blue');
+  if (fastCookie && snake && snake.bounce) snake.bounce(2.6);
 }
 
 // ---------------------------------------------------------------- stage change
@@ -1006,6 +1328,7 @@ function onStageChange(idx) {
   if (idx % 3 === 0) { G.hearts = Math.min(MAX_HEARTS, G.hearts + 1); updateHearts(); }
   if (G.hearts > 1) clearHeartItems();   // 하트가 2개 이상이 되면 남아 있던 회복 하트는 치운다
   resetStageHeartSpawn();                // 스테이지당 1개: 새 스테이지에서 다시 한 번 기회
+  planStageCookies(idx, G.stageStart, stageLen(idx));   // v7: 스테이지마다 엄마의 쿠키 2개
   if (idx >= 1) dismissTutorial();       // 조작 가이드·레인 탭 안내는 STAGE 1(낮) 전용 — 스테이지 넘어가면 즉시 숨김
   updateStageUI();
   if (idx === STAGES.length - 1) {
@@ -1054,8 +1377,10 @@ function updatePlay(dt) {
   // speed & distance
   const boosting = G.boostT > 0;
   const inBonus = G.bonus.active;
+  const speedBuff = G.buffs.speed > 0;
+  const fast = boosting || speedBuff;
   G.speedBase = stageSpeedBase(G.stage, G.mode);
-  const targetSpeed = G.speedBase * (boosting ? 1.5 : (G.sliding > 0 ? 1.05 : 1)) * (inBonus ? 1.12 : 1);
+  const targetSpeed = G.speedBase * (fast ? 1.5 : (G.sliding > 0 ? 1.05 : 1)) * (inBonus ? 1.12 : 1);
   G.speed = damp(G.speed, targetSpeed, 6, dt);
   G.dist += G.speed * dt;
 
@@ -1092,6 +1417,15 @@ function updatePlay(dt) {
     if (G.boostT <= 0) { G.boostT = 0; G.boostGauge = 0; lastGaugeN = -1; }
     else G.boostGauge = 100 * (G.boostT / BOOST_DURATION);
   }
+  // v7 엄마의 쿠키 버프 타이머
+  if (G.buffs.speed > 0) {
+    G.buffs.speed = Math.max(0, G.buffs.speed - dt);
+    if (G.buffs.speed === 0) { SFX.buffEnd(); showToast('스피드 쿠키 효과가 끝났어요', 'small', 800); updateBuffHUD(); }
+  }
+  if (G.buffs.magnet > 0) {
+    G.buffs.magnet = Math.max(0, G.buffs.magnet - dt);
+    if (G.buffs.magnet === 0) { SFX.buffEnd(); showToast('자석 쿠키 효과가 끝났어요', 'small', 800); updateBuffHUD(); }
+  }
   G.jumpBuf = Math.max(0, G.jumpBuf - dt);
   if (G.shake > 0) G.shake = Math.max(0, G.shake - dt * 3.2);
   if (G.hitFlash > 0) G.hitFlash = Math.max(0, G.hitFlash - dt * 2.4);
@@ -1121,22 +1455,22 @@ function updatePlay(dt) {
 
   // spawn, move, collide
   if (G.bonus.active) spawnBonusUntilAhead();
-  else spawnUntilAhead();
+  else { spawnUntilAhead(); updateCookieSpawn(); }
   updateHeartSpawn();
   updateItems(dt);
   collideItems(dt, G.speed);
   if (G.state !== 'playing') return; // may have ended in collision
 
   // distance score (별비 보너스 구간은 ×2)
-  G.score += G.speed * dt * 2.0 * (boosting ? 2 : 1) * (G.bonus.active ? 2 : 1);
+  G.score += G.speed * dt * 2.0 * (fast ? 2 : 1) * (G.bonus.active ? 2 : 1);
   updateHudLive();
 
   // boost trail
-  if (boosting) {
+  if (fast) {
     G.boostTrail -= dt;
     if (G.boostTrail <= 0) {
-      G.boostTrail = 0.04;
-      burst(G.px + rand(-0.45, 0.45), G.py + rand(0.25, 1.25), rand(0.35, 0.9), 0x7fe6ff, 1, 1.8, 0.1);
+      G.boostTrail = speedBuff && !boosting ? 0.05 : 0.04;
+      burst(G.px + rand(-0.45, 0.45), G.py + rand(0.25, 1.25), rand(0.35, 0.9), speedBuff && !boosting ? (Math.random() < 0.5 ? 0xffe066 : 0xffb0d6) : 0x7fe6ff, 1, 1.8, 0.1);
     }
   }
 }
@@ -1173,12 +1507,28 @@ function updateSnake(dt) {
   snake.update(dt, { air, slide: G.slideVis, boost, turn, speed: G.speed, title: false, vy: G.vy, onGround: G.onGround });
 }
 
+let goldLevel = 0;
 function updateFx(dt) {
   if (flashT > 0) {
     flashT -= dt;
     const k = Math.max(0, flashT / flashDur);
     elFlashFx.style.opacity = (flashStrength * k * k).toFixed(3);
     if (flashT <= 0) elFlashFx.style.opacity = '0';
+  }
+  // ---- v7 비네팅: 스테이지 분위기에 맞는 방사형 그라데이션 + 스피드/보너스 황금·무지개 틴트
+  if (elVig) {
+    const vs = smooth(G.themeT);
+    const va = STAGE_VIG[G.stageVisualPrev] || STAGE_VIG[0], vb2 = STAGE_VIG[G.stageVisual] || STAGE_VIG[0];
+    const vr = Math.round(lerp(va[0], vb2[0], vs)), vg = Math.round(lerp(va[1], vb2[1], vs)), vb = Math.round(lerp(va[2], vb2[2], vs));
+    let vA = lerp(va[3], vb2[3], vs) * (G.state === 'title' ? 0.7 : 1);
+    if (G.state === 'playing' && G.buffs.speed > 0) vA = Math.min(0.8, vA + 0.04);
+    elVig.style.background = 'radial-gradient(ellipse at 50% 48%, rgba(' + vr + ',' + vg + ',' + vb + ',0) 44%, rgba(' + vr + ',' + vg + ',' + vb + ',' + (vA * 0.55).toFixed(3) + ') 78%, rgba(' + vr + ',' + vg + ',' + vb + ',' + vA.toFixed(3) + ') 100%)';
+  }
+  if (elVigGold) {
+    const playing = G.state === 'playing';
+    const gk = playing ? Math.max(G.buffs.speed > 0 ? 1 : 0, G.boostT > 0 ? 0.75 : 0, G.bonus.active ? 0.55 : 0) : 0;
+    goldLevel = damp(goldLevel, gk, 5.5, dt);
+    elVigGold.style.opacity = goldLevel < 0.004 ? '0' : goldLevel.toFixed(3);
   }
   elHitFx.style.opacity = (G.hitFlash * 0.85).toFixed(3);
   let f = 0;
@@ -1279,6 +1629,8 @@ function frame(now) {
   updateFx(dt);
   updateParts(dt);
   updateSnake(dt);
+  updateV7Visuals(dt);
+  updateBuffHUD();
   updateCamera(dt);
   applySkyCamScale(G.camT);
   // 해왕성 피날레: 진행률에 따라 명왕성이 다가오고, 메탄가스가 흐릅니다
@@ -1511,6 +1863,33 @@ window.__snakeRacing = {
   trySpawnHeart, updateHeartSpawn, clearHeartItems, heartItemEligible, updateHearts,
   // v6 hooks: 보너스 진입·콤보·리액션·인증 카드
   enterBonus, startBonus, endBonus, bumpCombo, saySnake, buildCertificate, saveCertificate, earnedBadges,
+  // v7 hooks: 엄마의 특수 쿠키·충돌 유예·역할 힌트
+  activateCookie, updateCookieSpawn, HIT_GRACE_SEC, COOKIE_DUR, COOKIE_KIND,
+  clearItems, clearCookieItems, clearHeartItems,
+  setNextPatternDist: function (d) { nextPatternDist = d; },
+  clearCookiePlan: function () { cookiePlan = []; },
+  spawnCookieAt: function (kind, lane, d) {
+    spawnItem({ kind: COOKIE_KIND[kind] || 'ck_speed', lane: lane == null ? 0 : lane, d: 0, y: 1.0 }, G.dist + (d == null ? 8 : d));
+  },
+  get cookieInfo() {
+    return {
+      planned: cookiePlan.map(c => ({ kind: c.kind, dist: +c.dist.toFixed(1), done: c.done })),
+      spawned: cookieSpawned, picked: cookiePicked,
+      buffs: { speed: +G.buffs.speed.toFixed(2), magnet: +G.buffs.magnet.toFixed(2), shield: G.buffs.shield },
+      shieldBlocked: G.shieldsBlocked, nearMisses: G.nearMisses || 0,
+      onField: items.filter(it => isCookieKind(it.kind) && !it.dead).map(it => ({ kind: it.kind, lane: it.lane, distAt: +it.distAt.toFixed(1), z: +(G.dist - it.distAt).toFixed(1), x: +it.x.toFixed(2), y: it.baseY })),
+      aheadObs: items.filter(it => it.type === 'obstacle' && !it.dead && (G.dist - it.distAt) < -1 && (G.dist - it.distAt) > -45).map(it => ({ kind: it.kind, role: it.role, lane: it.lane, z: +(G.dist - it.distAt).toFixed(1), cue: !!it.cue, zone: !!it.zone, shadow: !!it.shadow, grace: +(it.grace || 0).toFixed(2) }))
+    };
+  },
+  get buffVisuals() {
+    return {
+      shield: shieldBubble.visible, shieldOp: +shieldBubble.material.opacity.toFixed(2),
+      magnet: magnetFX.visible, magnetRingOp: +magnetRings[0].material.opacity.toFixed(2),
+      snakeShadowOp: +snakeShadow.material.opacity.toFixed(2), snakeShadowScale: +snakeShadow.scale.x.toFixed(2),
+      gold: +goldLevel.toFixed(2), rimI: +rimLight.intensity.toFixed(2), hemiI: +hemi.intensity.toFixed(2), dirI: +dirLight.intensity.toFixed(2),
+      vig: elVig ? elVig.style.background : ''
+    };
+  },
   get comboInfo() { return { combo: G.combo, comboT: +G.comboT.toFixed(2), maxCombo: G.maxCombo, mult: comboMult() }; },
   get bonusInfo() {
     const B = G.bonus;

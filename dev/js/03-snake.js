@@ -334,6 +334,11 @@ function buildSnake() {
   headGroup.position.set(0, HEAD_Y, HEAD_Z);
 
   // ---------------------------------------------------------------- boost aura & sparkles
+  // v7 부드러운 글로우 — 하늘색(#94daff)이 날아가지 않을 만큼 아주 은은한 뒤쪽 백라이트
+  const glowMat = new THREE.SpriteMaterial({ map: HALO_TEX, color: 0x9fe4ff, transparent: true, opacity: 0.20, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const softGlow = new THREE.Sprite(glowMat);
+  softGlow.scale.set(3.5, 4.3, 1); softGlow.position.set(0, 1.25, -0.35);
+  group.add(softGlow);
   const auraMat = new THREE.SpriteMaterial({ map: HALO_TEX, color: 0x7fe6ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
   const aura = new THREE.Sprite(auraMat);
   aura.scale.set(3.9, 3.9, 1); aura.position.set(0, 1.15, 0.05); aura.visible = false;
@@ -375,7 +380,7 @@ function buildSnake() {
       else if (vy > -2.2) targetSy = 0.93;  // apex: slight gather
       else targetSy = 1.10;                 // falling: stretch a bit again
     } else if (sl > 0.04) {
-      targetSy = 1 - 0.40 * sl;             // slide: flattened coil
+      targetSy = 1 - 0.46 * sl;             // slide: flattened coil (v7 한 칸 더 납작하게)
     } else {
       targetSy = 1.05 - (0.10 + 0.06 * boost) * runBounce + 0.04 * boost;
     }
@@ -401,7 +406,7 @@ function buildSnake() {
     const sz = sxz * szMul;
     const bob = title ? Math.sin(phase * 1.1) * 0.018 : Math.sin(phase * 1.7 + 0.7) * 0.022 * (1 - air) * (1 - sl);
     const neckTopY = NECK_TOP * sy;
-    headGroup.position.set(0, neckTopY + HEAD_ATTACH + bob - 0.05 * sl, HEAD_Z * sz - 0.10 * sl);
+    headGroup.position.set(0, neckTopY + HEAD_ATTACH + bob - 0.11 * sl, HEAD_Z * sz - 0.10 * sl);
 
     let hx, hy;
     if (title) { hx = Math.sin(phase * 0.9) * 0.035; hy = Math.sin(phase * 0.7) * 0.12; }
@@ -420,7 +425,9 @@ function buildSnake() {
       : -0.05 - 0.12 * boost - 0.20 * sl + 0.05 * air + Math.sin(phase * 1.7) * 0.022 * (1 - air) * (1 - sl);
     body.rotation.z = -turn * 0.26 * (1 - 0.5 * sl) + (title ? 0 : Math.sin(phase * 0.85) * 0.032 * (1 - air) * (1 - sl));
 
-    // ---- boost aura + orbiting sparkles
+    // ---- soft plush glow (은은하게 숨쉬는 백라이트) + boost aura + orbiting sparkles
+    glowMat.opacity = 0.16 + 0.05 * Math.sin(phase * 1.3) + boost * 0.10;
+    softGlow.scale.set(3.5 + 0.2 * Math.sin(phase * 1.1), 4.3 + 0.2 * Math.sin(phase * 1.1), 1);
     auraMat.opacity = boost * (0.55 + Math.sin(phase * 2.2) * 0.12);
     aura.visible = boost > 0.02;
     aura.scale.setScalar(3.9 + Math.sin(phase * 2.2) * 0.25);

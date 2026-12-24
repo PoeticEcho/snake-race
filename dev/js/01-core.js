@@ -330,6 +330,28 @@ const SFX = (function () {
       tone({ f0: 180, f1: 1100, dur: 0.55, type: 'sawtooth', peak: 0.15 });
       noise({ dur: 0.75, f0: 260, f1: 4200, type: 'bandpass', q: 0.8, peak: 0.28 });
       [1046.5, 1318.5, 1568, 2093].forEach((f, i) => tone({ f0: f, f1: f, dur: 0.2, type: 'triangle', peak: 0.16, delay: 0.12 + i * 0.07 }));
+    },
+    cookie() {
+      // v7 엄마의 특수 쿠키 획득: 달콤하게 톡톡 올라가는 초콜릿 칩 차임 (미-솔-시-미)
+      const ns = [659.25, 783.99, 1046.5, 1318.51, 1567.98];
+      ns.forEach((f, i) => tone({ f0: f, f1: f * 1.01, dur: 0.15, type: 'triangle', peak: 0.21, delay: i * 0.055 }));
+      tone({ f0: 2093, f1: 2637, dur: 0.26, type: 'sine', peak: 0.11, delay: 0.30 });
+      noise({ dur: 0.12, f0: 5200, f1: 3000, type: 'bandpass', q: 1.4, peak: 0.07, delay: 0.06 });
+    },
+    buffEnd() {
+      // 버프 종료: 부드럽게 내려가는 두 음 예고
+      tone({ f0: 880, f1: 660, dur: 0.16, type: 'sine', peak: 0.13 });
+      tone({ f0: 660, f1: 494, dur: 0.2, type: 'sine', peak: 0.11, delay: 0.1 });
+    },
+    shieldBreak() {
+      // 방패가 충돌을 막아냄: 반짝 유리 파열 + 통통 튀는 팝
+      noise({ dur: 0.26, f0: 5200, f1: 1400, type: 'bandpass', q: 1.2, peak: 0.24 });
+      tone({ f0: 1760, f1: 880, dur: 0.18, type: 'triangle', peak: 0.2 });
+      tone({ f0: 1318.5, f1: 659.25, dur: 0.24, type: 'sine', peak: 0.16, delay: 0.05 });
+    },
+    tick() {
+      // 아슬아슬 통과: 아주 짧은 반짝 핑
+      tone({ f0: 1568, f1: 2093, dur: 0.07, type: 'sine', peak: 0.09 });
     }
   };
 })();

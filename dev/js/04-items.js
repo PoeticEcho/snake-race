@@ -42,14 +42,15 @@ const archMat = new THREE.MeshLambertMaterial({ color: 0xf2dcb0 });
 
 // sprite obstacle table: w = world width, bottom = height of the sprite's bottom edge above the ground
 // (aspect = cropped texture width / height — keeps the collision box on the visible shape)
+// v7: 공중 장애물(high)은 머리 높이 위로 띄워 "서서는 부딪히고, 슬라이드하면 확실히 지나감"이 보이게 했다.
 const SPR_OBS = {
   ob_rock:        { w: 1.605, asp: 321 / 274, bottom: -0.050 },
   ob_boulder:     { w: 1.698, asp: 180 / 142, bottom: -0.094 },
   ob_stump:       { w: 1.774, asp: 231 / 157, bottom: -0.077 },
   ob_cactus:      { w: 1.043, asp: 194 / 266, bottom: -0.054 },
   ob_desert_rock: { w: 1.841, asp: 275 / 204, bottom: -0.067 },
-  ob_meteor:      { w: 2.157, asp: 248 / 137, bottom: 0.953 },
-  ob_firemeteor:  { w: 2.272, asp: 330 / 239, bottom: 0.951 }
+  ob_meteor:      { w: 1.90, asp: 248 / 137, bottom: 1.280 },
+  ob_firemeteor:  { w: 1.98, asp: 330 / 239, bottom: 1.260 }
 };
 
 const BUILDERS = {
@@ -97,8 +98,40 @@ const BUILDERS = {
     addMesh(g, GEO.sph, 0x8fe6ff, -0.7, 1.42, 0, 0.11, 0.16, 0.11, { basic: true });
     addMesh(g, GEO.sph, 0x8fe6ff, 0.7, 1.42, 0, 0.11, 0.16, 0.11, { basic: true });
     return g;
-  }
+  },
+  // v7 전신 막기 장애물(block) — 바닥부터 머리 위(3m)까지 꽉 찬 돌기둥 벽. 레인을 옮겨 피한다.
+  ob_wall() {
+    const idx = clamp(G.stage | 0, 0, STAGES.length - 1);
+    const P = STAGES[idx].pal;
+    const g = new THREE.Group();
+    addMesh(g, GEO.box, P.rock2, 0, 1.50, 0, 1.58, 3.00, 0.98);
+    addMesh(g, GEO.box, P.rock, 0, 3.06, 0, 1.78, 0.36, 1.12);
+    addMesh(g, GEO.box, P.rock, 0, 0.24, 0, 1.84, 0.48, 1.18);
+    addMesh(g, GEO.box, P.rock2, 0, 1.55, 0.42, 0.5, 2.96, 0.24);
+    const a = addMesh(g, GEO.dode, P.rock, 0.52, 2.25, 0.36, 0.50, 0.42, 0.38); a.rotation.set(0.4, 0.8, 0.2);
+    const b = addMesh(g, GEO.dode, P.rock, -0.54, 1.12, 0.40, 0.54, 0.44, 0.40); b.rotation.set(0.2, 1.9, 0.3);
+    const c = addMesh(g, GEO.dode, P.rock, 0.20, 0.86, 0.46, 0.36, 0.30, 0.30); c.rotation.set(0.7, 0.3, 0.3);
+    addMesh(g, GEO.octa, P.ring, 0, 3.40, 0, 0.34, 0.44, 0.34);
+    addMesh(g, GEO.octa, P.crystal, 0, 3.42, 0, 0.16, 0.26, 0.16, { basic: true });
+    return g;
+  },
+  // v7 엄마가 만들어 준 특수 쿠키 3종 — 스프라이트(쿠키 원반 + 엠블럼) + 반짝 글로우 링
+  ck_speed() { return buildCookie('speed'); },
+  ck_magnet() { return buildCookie('magnet'); },
+  ck_shield() { return buildCookie('shield'); }
 };
+const OBS_INFO = {
+  ob_rock:        { hitW: 0.74, top: 1.30, bottom: 0, role: 'low' },
+  ob_boulder:     { hitW: 0.82, top: 1.15, bottom: 0, role: 'low' },
+  ob_stump:       { hitW: 0.84, top: 1.05, bottom: 0, role: 'low' },
+  ob_cactus:      { hitW: 0.62, top: 1.32, bottom: 0, role: 'low' },
+  ob_desert_rock: { hitW: 0.84, top: 1.18, bottom: 0, role: 'low' },
+  ob_meteor:      { hitW: 0.86, top: 2.34, bottom: 1.28, role: 'high' },
+  ob_firemeteor:  { hitW: 0.84, top: 2.55, bottom: 1.26, role: 'high' },
+  arch:           { hitW: 1.08, top: 1.78, bottom: 1.02, role: 'high' },
+  ob_wall:        { hitW: 0.78, top: 3.30, bottom: 0, role: 'block' }
+};
+
 for (const k in SPR_OBS) {
   const def = SPR_OBS[k];
   BUILDERS[k] = function () {
@@ -111,19 +144,177 @@ for (const k in SPR_OBS) {
     return g;
   };
 }
-const OBS_INFO = {
-  ob_rock:        { hitW: 0.82, top: 1.30, bottom: 0 },
-  ob_boulder:     { hitW: 0.90, top: 1.15, bottom: 0 },
-  ob_stump:       { hitW: 0.95, top: 1.05, bottom: 0 },
-  ob_cactus:      { hitW: 0.70, top: 1.32, bottom: 0 },
-  ob_desert_rock: { hitW: 0.93, top: 1.18, bottom: 0 },
-  ob_meteor:      { hitW: 1.00, top: 2.08, bottom: 1.04 },
-  ob_firemeteor:  { hitW: 0.95, top: 2.49, bottom: 1.02 },
-  arch:           { hitW: 1.08, top: 1.78, bottom: 1.02 }
+
+// ---------------------------------------------------------------- v7 장애물 역할 힌트 (↑ 점프 · ↓ 슬라이드 · ↔ 피하기)
+function drawCueArrow(g, cx, cy, dir, s, color) {
+  g.save();
+  g.strokeStyle = color; g.lineWidth = s * 0.26; g.lineCap = 'round'; g.lineJoin = 'round';
+  if (dir === 'up' || dir === 'down') {
+    const k = dir === 'up' ? -1 : 1;
+    g.beginPath(); g.moveTo(cx, cy - k * s * 0.60); g.lineTo(cx, cy + k * s * 0.60); g.stroke();
+    g.beginPath(); g.moveTo(cx - s * 0.46, cy + k * s * 0.16); g.lineTo(cx, cy + k * s * 0.64); g.lineTo(cx + s * 0.46, cy + k * s * 0.16); g.stroke();
+  } else {
+    g.beginPath(); g.moveTo(cx - s * 0.60, cy); g.lineTo(cx + s * 0.60, cy); g.stroke();
+    g.beginPath(); g.moveTo(cx - s * 0.20, cy - s * 0.42); g.lineTo(cx - s * 0.64, cy); g.lineTo(cx - s * 0.20, cy + s * 0.42); g.stroke();
+    g.beginPath(); g.moveTo(cx + s * 0.20, cy - s * 0.42); g.lineTo(cx + s * 0.64, cy); g.lineTo(cx + s * 0.20, cy + s * 0.42); g.stroke();
+  }
+  g.restore();
+}
+function makeCueTex(dir, label, c1, c2, fg, edge) {
+  return makeCanvas(256, 104, (g, w, h) => {
+    g.save();
+    g.shadowColor = 'rgba(0,10,40,.45)'; g.shadowBlur = 10; g.shadowOffsetY = 4;
+    g.beginPath(); g.roundRect(8, 8, w - 16, h - 16, (h - 16) / 2);
+    const gr = g.createLinearGradient(0, 8, 0, h - 8);
+    gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+    g.fillStyle = gr; g.fill();
+    g.restore();
+    g.lineWidth = 7; g.strokeStyle = edge;
+    g.beginPath(); g.roundRect(8, 8, w - 16, h - 16, (h - 16) / 2); g.stroke();
+    g.beginPath(); g.arc(58, h / 2, 34, 0, TAU); g.fillStyle = 'rgba(255,255,255,.94)'; g.fill();
+    drawCueArrow(g, 58, h / 2, dir, 40, fg);
+    g.font = '700 46px "Jua","Noto Sans KR",sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 7; g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineJoin = 'round';
+    g.strokeText(label, 160, h / 2 + 2);
+    g.fillStyle = fg; g.fillText(label, 160, h / 2 + 2);
+  });
+}
+const CUE_TEX = {
+  up:   makeCueTex('up',   '점프',   '#fff3a0', '#ffb31a', '#6a3800', '#ffffff'),
+  down: makeCueTex('down', '슬라이드', '#d6fbff', '#2fb4f2', '#063a5c', '#ffffff'),
+  side: makeCueTex('side', '피하기', '#f2e0ff', '#a56cff', '#351268', '#ffffff')
 };
+const PASSZONE_TEX = makeCanvas(256, 256, (g, w, h) => {
+  const cx = w / 2, cy = h / 2;
+  const gr = g.createRadialGradient(cx, cy, 10, cx, cy, w / 2);
+  gr.addColorStop(0, 'rgba(190,250,255,.66)');
+  gr.addColorStop(0.62, 'rgba(110,230,255,.40)');
+  gr.addColorStop(1, 'rgba(110,230,255,0)');
+  g.fillStyle = gr; g.beginPath(); g.roundRect(14, 14, w - 28, h - 28, 56); g.fill();
+  g.setLineDash([22, 14]); g.lineWidth = 12; g.strokeStyle = 'rgba(240,255,255,.95)';
+  g.beginPath(); g.roundRect(22, 22, w - 44, h - 44, 50); g.stroke();
+  g.setLineDash([]);
+  g.strokeStyle = 'rgba(255,255,255,.96)'; g.lineWidth = 20; g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const yy of [96, 140, 184]) {
+    g.beginPath(); g.moveTo(cx - 46, yy - 18); g.lineTo(cx, yy + 16); g.lineTo(cx + 46, yy - 18); g.stroke();
+  }
+});
+const cuePools = { up: [], down: [], side: [] };
+function acquireCue(kind) {
+  const p = cuePools[kind];
+  let sp = p.pop();
+  if (!sp) {
+    sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: CUE_TEX[kind], transparent: true, depthWrite: false, depthTest: false, fog: false }));
+    sp.renderOrder = 8;
+    scene.add(sp);
+  }
+  sp.scale.set(1.10, 1.10 * 104 / 256, 1);
+  sp.visible = true;
+  return sp;
+}
+function releaseCue(sp) {
+  if (!sp) return;
+  sp.visible = false;
+  const kind = sp.material.map === CUE_TEX.up ? 'up' : (sp.material.map === CUE_TEX.down ? 'down' : 'side');
+  cuePools[kind].push(sp);
+}
+const zonePool = [];
+const zoneGeo = new THREE.PlaneGeometry(1, 1);
+function acquireZone() {
+  let m = zonePool.pop();
+  if (!m) {
+    const mat = new THREE.MeshBasicMaterial({ map: PASSZONE_TEX, transparent: true, opacity: 0.92, depthWrite: false, fog: false });
+    m = new THREE.Mesh(zoneGeo, mat);
+    m.rotation.x = -Math.PI / 2;
+    m.renderOrder = 2;
+    scene.add(m);
+  }
+  m.visible = true;
+  return m;
+}
+function releaseZone(m) {
+  if (!m) return;
+  m.visible = false;
+  zonePool.push(m);
+}
+
+// ---------------------------------------------------------------- v7 엄마의 특수 쿠키 3종 — 스프라이트 텍스처
+function makeCookieTex(type) {
+  return makeCanvas(256, 256, (g, w, h) => {
+    const cx = w / 2, cy = h / 2;
+    const ringCol = type === 'speed' ? 'rgba(255,214,80,.95)' : type === 'magnet' ? 'rgba(255,120,160,.95)' : 'rgba(140,230,255,.95)';
+    const gl = g.createRadialGradient(cx, cy, 70, cx, cy, 126);
+    gl.addColorStop(0, type === 'speed' ? 'rgba(255,225,110,.60)' : type === 'magnet' ? 'rgba(255,140,175,.60)' : 'rgba(150,235,255,.60)');
+    gl.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gl; g.fillRect(0, 0, w, h);
+    const dg = g.createRadialGradient(cx - 24, cy - 28, 8, cx, cy, 96);
+    dg.addColorStop(0, '#ffe2a8'); dg.addColorStop(0.55, '#f2bd6e'); dg.addColorStop(1, '#c9883c');
+    g.beginPath(); g.arc(cx, cy, 92, 0, TAU); g.fillStyle = dg; g.fill();
+    g.lineWidth = 8; g.strokeStyle = '#8f5a22'; g.stroke();
+    g.lineWidth = 4; g.strokeStyle = ringCol; g.beginPath(); g.arc(cx, cy, 97, 0, TAU); g.stroke();
+    const chips = [[-52, -46, 10], [-2, -66, 9], [48, -52, 11], [66, -6, 9], [54, 46, 10], [10, 64, 9], [-44, 52, 10], [-66, 4, 9]];
+    for (const c of chips) {
+      g.save(); g.translate(cx + c[0], cy + c[1]); g.rotate(c[0] * 0.03);
+      g.fillStyle = '#5b3418'; g.beginPath(); g.ellipse(0, 0, c[2] * 1.15, c[2], 0, 0, TAU); g.fill();
+      g.fillStyle = 'rgba(170,110,60,.55)'; g.beginPath(); g.ellipse(-c[2] * 0.3, -c[2] * 0.3, c[2] * 0.4, c[2] * 0.3, 0, 0, TAU); g.fill();
+      g.restore();
+    }
+    g.beginPath(); g.arc(cx, cy, 44, 0, TAU);
+    g.fillStyle = type === 'speed' ? '#fff3c4' : type === 'magnet' ? '#ffe6ee' : '#e6faff'; g.fill();
+    g.lineWidth = 5; g.strokeStyle = '#8f5a22'; g.stroke();
+    if (type === 'speed') {
+      const bolt = [[8, -34], [-20, 5], [-2, 5], [-8, 34], [22, -7], [4, -7]];
+      g.beginPath(); bolt.forEach((p, i) => i ? g.lineTo(cx + p[0], cy + p[1]) : g.moveTo(cx + p[0], cy + p[1])); g.closePath();
+      g.fillStyle = '#ff9f1a'; g.fill(); g.lineWidth = 5; g.strokeStyle = '#8a4b00'; g.lineJoin = 'round'; g.stroke();
+    } else if (type === 'magnet') {
+      g.save(); g.translate(cx, cy + 2);
+      g.lineWidth = 14; g.lineCap = 'butt';
+      g.strokeStyle = '#e83b5c';
+      g.beginPath(); g.arc(0, 0, 21, Math.PI, 0, false); g.stroke();
+      g.beginPath(); g.moveTo(-21, 0); g.lineTo(-21, 18); g.stroke();
+      g.beginPath(); g.moveTo(21, 0); g.lineTo(21, 18); g.stroke();
+      g.strokeStyle = '#d9e6f2';
+      g.beginPath(); g.moveTo(-21, 17); g.lineTo(-21, 28); g.stroke();
+      g.beginPath(); g.moveTo(21, 17); g.lineTo(21, 28); g.stroke();
+      g.lineWidth = 3; g.strokeStyle = '#8a1c34';
+      g.beginPath(); g.arc(0, 0, 29, Math.PI, 0, false); g.stroke();
+      g.restore();
+    } else {
+      g.save(); g.translate(cx, cy);
+      g.beginPath();
+      g.moveTo(0, -30); g.quadraticCurveTo(22, -24, 30, -22);
+      g.quadraticCurveTo(30, 14, 0, 32);
+      g.quadraticCurveTo(-30, 14, -30, -22);
+      g.quadraticCurveTo(-22, -24, 0, -30);
+      g.closePath();
+      const sg = g.createLinearGradient(0, -30, 0, 32); sg.addColorStop(0, '#bfeaff'); sg.addColorStop(1, '#3f9be8');
+      g.fillStyle = sg; g.fill(); g.lineWidth = 5; g.strokeStyle = '#1c5aa8'; g.stroke();
+      g.strokeStyle = '#ffffff'; g.lineWidth = 6; g.lineCap = 'round'; g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(-12, 2); g.lineTo(-2, 12); g.lineTo(14, -8); g.stroke();
+      g.restore();
+    }
+  });
+}
+const COOKIE_TEX = { speed: makeCookieTex('speed'), magnet: makeCookieTex('magnet'), shield: makeCookieTex('shield') };
+function buildCookie(type) {
+  const g = new THREE.Group();
+  const inner = new THREE.Group();
+  const haloMat = new THREE.SpriteMaterial({ map: HALO_TEX, color: type === 'speed' ? 0xffd45a : type === 'magnet' ? 0xff7fa8 : 0x8fe6ff, transparent: true, opacity: 0.62, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const halo = new THREE.Sprite(haloMat);
+  halo.scale.set(2.9, 2.9, 1); halo.position.z = -0.15;
+  inner.add(halo);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: COOKIE_TEX[type], transparent: true, alphaTest: 0.03, fog: false }));
+  sp.scale.set(1.42, 1.42, 1);
+  inner.add(sp);
+  g.add(inner);
+  g.userData.inner = inner;
+  g.userData.halo = halo;
+  return g;
+}
 
 const items = [];
-const pools = { coin: [], star: [], heart: [], arch: [] };
+const pools = { coin: [], star: [], heart: [], arch: [], ck_speed: [], ck_magnet: [], ck_shield: [], ob_wall: [] };
 
 function acquire(kind) {
   const p = pools[kind] || (pools[kind] = []);
@@ -138,24 +329,42 @@ function acquire(kind) {
 function releaseItem(it) {
   it.group.visible = false;
   pools[it.kind].push(it.group);
+  if (it.shadow) { releaseShadow(it.shadow); it.shadow = null; }
+  if (it.cue) { releaseCue(it.cue); it.cue = null; }
+  if (it.zone) { releaseZone(it.zone); it.zone = null; }
 }
 function spawnItem(op, distAt) {
   const kind = op.kind;
-  const isCollect = (kind === 'coin' || kind === 'star' || kind === 'heart');
+  const isCookie = kind.indexOf('ck_') === 0;
+  const isCollect = (kind === 'coin' || kind === 'star' || kind === 'heart' || isCookie);
   const lane = op.lane || 0;
   const it = {
-    kind, type: isCollect ? 'collect' : 'obstacle', lane,
+    kind, type: isCollect ? 'collect' : 'obstacle', lane, role: 'collect',
     distAt, x: LANES[lane + 1], tx: LANES[lane + 1],
     baseY: op.y || 0, dead: false, retire: 0, t: rand(0, 4), phase: rand(0, TAU),
-    hitW: 1, top: 1, bottom: 0, group: null
+    hitW: 1, top: 1, bottom: 0, group: null, shadow: null, cue: null, zone: null, cueY: 0,
+    grace: 0, grazed: false, magP: 0
   };
   if (isCollect) {
-    it.hitW = kind === 'coin' ? 1.15 : (kind === 'heart' ? 1.35 : 1.3);
+    it.hitW = kind === 'coin' ? 1.15 : ((kind === 'heart' || isCookie) ? 1.35 : 1.3);
   } else {
     const info = OBS_INFO[kind] || OBS_INFO.ob_rock;
-    it.hitW = info.hitW; it.top = info.top; it.bottom = info.bottom;
+    it.hitW = info.hitW; it.top = info.top; it.bottom = info.bottom; it.role = info.role || 'low';
   }
   it.group = acquire(kind);
+  it.shadow = acquireShadow();
+  if (it.type === 'obstacle') {
+    // v7 점프/슬라이드/피하기 시각 힌트: 화살표 뱃지 + 공중 장애물 바닥 통과 구역 표시
+    if (it.role === 'low') {
+      it.cue = acquireCue('up'); it.cueY = (OBS_INFO[kind] ? OBS_INFO[kind].top : 1.3) + 0.42;
+    } else if (it.role === 'high') {
+      it.cue = acquireCue('down');
+      it.cueY = Math.max(0.62, Math.min(0.98, it.bottom - 0.42));
+      it.zone = acquireZone();
+    } else if (it.role === 'block') {
+      it.cue = acquireCue('side'); it.cueY = 3.95;
+    }
+  }
   items.push(it);
 }
 
@@ -188,6 +397,7 @@ function genPattern() {
     ['coins', 3.0], ['star', 2.0], ['low1', 2.3], ['air1', 2.3], ['coinArc', 1.5],
     ['starLow', 0.9 + diff * 1.1],
     ['low2', is2d ? 0 : 1.0 + diff * 1.3], ['air2', is2d ? 0 : 0.9 + diff * 1.3],
+    ['block1', is2d ? 0 : 0.8 + diff * 1.4],
     ['zigzag', is2d ? 0 : 1.3],
     ['gauntlet', diff * (is2d ? 1.5 : 2.4)],
     ['rest', 0.5]
@@ -240,6 +450,13 @@ function genPattern() {
     const free = [-1, 0, 1].find(l => l !== ls[0] && l !== ls[1]);
     addCoins(free, 1.4, 4, 1.55, 0.95);
     len = 6.4;
+  } else if (choice === 'block1') {
+    // v7 전신 막기 장애물: 한 레인을 통째로 막고, 다른 레인에 코인 줄기로 안전한 길을 보여 준다
+    const l = pick([-1, 0, 1]);
+    ops.push({ kind: 'ob_wall', lane: l, d: 2.8 });
+    const free = pick([-1, 0, 1].filter(x => x !== l));
+    addCoins(free, 1.2, 4, 1.6, 0.95);
+    len = 6.6;
   } else if (choice === 'zigzag') {
     let lane = randi(-1, 1);
     const n = 6;
@@ -418,11 +635,79 @@ function updateHeartSpawn() {
   if (trySpawnHeart()) stageHeartSpawned = true;
 }
 
+// ---------------------------------------------------------------- v7 엄마가 만들어 준 특수 쿠키 3종
+// 스테이지(1~13, 보너스 제외)마다 랜덤하게 2개 — 서로 종류가 겹치지 않게 뽑아 안전한 레인에 놓는다.
+// ⚡ 스피드(4.5초 속도↑·장애물 돌파) · 🧲 자석(7.0초 별·하트 끌어당김) · 🛡️ 방패(충돌 1회 방어)
+const COOKIE_TYPES = ['speed', 'magnet', 'shield'];
+const COOKIE_KIND = { speed: 'ck_speed', magnet: 'ck_magnet', shield: 'ck_shield' };
+const COOKIE_FOR_KIND = { ck_speed: 'speed', ck_magnet: 'magnet', ck_shield: 'shield' };
+const COOKIE_DUR = { speed: 4.5, magnet: 7.0 };
+let cookiePlan = [];
+let cookieSpawned = 0, cookiePicked = 0;
+function isCookieKind(k) { return k === 'ck_speed' || k === 'ck_magnet' || k === 'ck_shield'; }
+function clearCookieItems() {
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (isCookieKind(items[i].kind)) { releaseItem(items[i]); items.splice(i, 1); }
+  }
+}
+function resetCookieSpawn() {
+  cookiePlan = []; cookieSpawned = 0; cookiePicked = 0;
+  clearCookieItems();
+}
+function planStageCookies(idx, stageStart, len) {
+  cookiePlan = [];
+  if (G.bonus && G.bonus.active) return;
+  const types = shuffle(COOKIE_TYPES.slice()).slice(0, 2);
+  const f1 = rand(0.24, 0.36), f2 = rand(0.58, 0.74);
+  cookiePlan.push({ dist: stageStart + len * f1, kind: types[0], done: false });
+  cookiePlan.push({ dist: stageStart + len * f2, kind: types[1], done: false });
+}
+function cookieSpotClear(lane, d) {
+  const is2d = G.camTarget === 1;
+  const myLane = is2d ? 0 : lane;
+  for (const it of items) {
+    if (it.dead || it.retire > 0) continue;
+    const itLane = is2d ? 0 : it.lane;
+    if (itLane !== myLane) continue;
+    const dz = Math.abs(it.distAt - d);
+    if (it.type === 'obstacle') {
+      if (dz < 3.8) return false;
+    } else if (dz < 1.9) {
+      return false;
+    }
+  }
+  return true;
+}
+function updateCookieSpawn() {
+  if (G.state !== 'playing' || G.bonus.active) return;
+  const horizon = G.dist + SPAWN_AHEAD - 6;
+  for (const c of cookiePlan) {
+    if (c.done || c.dist > horizon) continue;
+    const lanes = G.camTarget === 1 ? [0] : shuffle([-1, 0, 1]);
+    let spot = null;
+    for (let off = -8; off <= 8 && !spot; off += 2) {
+      const d = c.dist + off;
+      if (d < G.dist + 16) continue;
+      for (const lane of lanes) {
+        if (cookieSpotClear(lane, d)) { spot = { lane, d }; break; }
+      }
+    }
+    if (!spot) {
+      const lane = G.camTarget === 1 ? 0 : randi(-1, 1);
+      spot = { lane, d: Math.max(c.dist, G.dist + 18) };
+    }
+    spawnItem({ kind: COOKIE_KIND[c.kind], lane: spot.lane, d: 0, y: 1.0 }, spot.d);
+    c.done = true;
+    cookieSpawned++;
+  }
+}
+
 // swap the look of far-ahead obstacles when the stage (theme) changes
 function rethemeItemsFar(idx) {
   const th = STAGES[idx];
   for (const it of items) {
     if (it.type !== 'obstacle' || it.dead || it.retire > 0) continue;
+    if (it.role === 'block') continue;   // v7 막기 벽은 레인 이동 전용 — 모양 유지
     const z = G.dist - it.distAt;
     if (z > -16) continue;
     const oldKind = it.kind;
@@ -438,14 +723,41 @@ function rethemeItemsFar(idx) {
 }
 
 function onCameraSwitch(is2d) {
-  for (const it of items) {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
     if (it.dead) continue;
     if (is2d) {
       if (it.type === 'collect') it.tx = 0;
-      else if (it.lane !== 0 && it.retire === 0) it.retire = 0.0001;
+      else if ((it.lane !== 0 || it.role === 'block') && it.retire === 0) it.retire = 0.0001;
     }
   }
   if (!is2d) decorRescatterFor25D();
+}
+
+// v7 장애물 역할별 접지 그림자 — 높이에 따라 크기·농도가 변한다(점프하면 작고 옅게 → 체공 높이가 한눈에)
+function updateItemShadow(it, z, zs) {
+  const m = it.shadow;
+  if (!m) return;
+  const fade = clamp(1 - (it.distAt - G.dist - 50) / 90, 0.25, 1);
+  if (it.type === 'collect') {
+    const isCk = isCookieKind(it.kind);
+    const w = (isCk ? 1.15 : (it.kind === 'heart' ? 1.0 : 0.85));
+    placeShadow(m, it.x, z * zs, w, w * 0.85, 0.30 * fade);
+  } else {
+    const zz = z * zs;
+    if (it.bottom > 0) {
+      // 공중 장애물: 바닥에서 멀수록 크고 옅은 그림자 — "내 아래로 지나간다"
+      const lift = it.bottom + 0.8;
+      const w = it.hitW * (2.0 + lift * 0.35);
+      placeShadow(m, it.x, zz, w, w * 0.82, 0.27 * fade);
+    } else if (it.role === 'block') {
+      placeShadow(m, it.x, zz, 2.05, 1.35, 0.56 * fade);
+    } else {
+      // 낮은 장애물: 바닥에 딱 붙은 진한 그림자
+      const w = it.hitW * 1.55;
+      placeShadow(m, it.x, zz, w, w * 0.8, 0.50 * fade);
+    }
+  }
 }
 
 function updateItems(dt) {
@@ -454,12 +766,24 @@ function updateItems(dt) {
   const collectScale = lerp(1, 0.72, e);
   const obsDepth = lerp(1, 0.6, e);
   const archSpan = lerp(1, 0.5, e);
+  const magOn = G.state === 'playing' && G.buffs && G.buffs.magnet > 0;
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
-    const z = G.dist - it.distAt;
+    let z = G.dist - it.distAt;
     if (it.dead || z > 18) { releaseItem(it); items.splice(i, 1); continue; }
     it.t += dt;
-    it.x = damp(it.x, it.tx, 12, dt);
+    // v7 자석 쿠키: 주변 모든 레인의 별·하트·코인을 뱀돌이 쪽으로 쭉 끌어당긴다
+    if (magOn && it.type === 'collect' && !isCookieKind(it.kind)) {
+      const ahead = it.distAt - G.dist;
+      if (ahead > 0.4 && ahead < 17) {
+        it.distAt -= 25 * dt;
+        it.magP = Math.min(1, (it.magP || 0) + dt * 6);
+        z = G.dist - it.distAt;
+      }
+    }
+    const mp = it.magP || 0;
+    const txGoal = (mp > 0 && it.type === 'collect') ? G.px : it.tx;
+    it.x = damp(it.x, txGoal, mp > 0 ? 14 : 12, dt);
     const g = it.group;
     if (it.retire > 0) {
       it.retire += dt;
@@ -467,14 +791,18 @@ function updateItems(dt) {
       if (k <= 0) { releaseItem(it); items.splice(i, 1); continue; }
       g.scale.setScalar(Math.max(0.01, k));
       g.position.set(it.x, -it.retire * 2.5, z * zs);
+      if (it.shadow) it.shadow.visible = false;
+      if (it.cue) it.cue.visible = false;
+      if (it.zone) it.zone.visible = false;
       continue;
     }
+    const zz = z * zs;
     if (it.type === 'collect') {
       const inner = g.userData.inner;
       if (it.kind === 'heart') {
         // 통통 튀며 빙글빙글 부유하는 회복 하트 — 낮게 떠서 점프 없이도 먹힌다
         const hop = Math.abs(Math.sin(it.t * 4.2 + it.phase)) * 0.22;
-        g.position.set(it.x, it.baseY + hop, z * zs);
+        g.position.set(it.x, it.baseY + hop, zz);
         if (inner) {
           const pulse = 1 + Math.sin(it.t * 6.2 + it.phase) * 0.08;
           inner.scale.setScalar(collectScale * pulse * 1.08);
@@ -488,26 +816,72 @@ function updateItems(dt) {
             halo.material.opacity = 0.5 + Math.sin(it.t * 5.0 + it.phase) * 0.22;
           }
         }
+      } else if (isCookieKind(it.kind)) {
+        // v7 엄마의 쿠키: 통통 튀며 반짝 — halo가 메아리치듯 숨쉰다
+        const hop = Math.sin(it.t * 3.6 + it.phase) * 0.16;
+        const py2 = lerp(it.baseY + hop, G.py + 0.9, smooth(mp));
+        g.position.set(it.x, py2, zz);
+        if (inner) {
+          const pulse = 1 + Math.sin(it.t * 5.4 + it.phase) * 0.07;
+          inner.scale.setScalar(collectScale * pulse * 1.06);
+          inner.rotation.y = e * Math.PI / 2;
+          const halo = g.userData.halo;
+          if (halo) {
+            const hs = 2.9 + Math.sin(it.t * 4.8 + it.phase) * 0.4;
+            halo.scale.set(hs, hs, 1);
+            halo.material.opacity = 0.55 + Math.sin(it.t * 5.6 + it.phase) * 0.22;
+          }
+        }
       } else {
         const bob = Math.sin(it.t * 3 + it.phase) * 0.1;
-        g.position.set(it.x, it.baseY + bob, z * zs);
+        const by = lerp(it.baseY + bob, G.py + 0.9, smooth(mp));
+        g.position.set(it.x, by, zz);
         if (inner) {
           inner.rotation.y = e * Math.PI / 2;
           inner.rotation.z = (it.kind === 'coin' ? it.t * 3.2 : it.t * 1.5) + it.phase;
-          inner.scale.setScalar(collectScale);
+          inner.scale.setScalar(collectScale * (1 + 0.12 * mp));
         }
       }
     } else {
-      g.position.set(it.x, it.bottom > 0 ? Math.sin(it.t * 2.2 + it.phase) * 0.08 : 0, z * zs);
+      g.position.set(it.x, it.bottom > 0 ? Math.sin(it.t * 2.2 + it.phase) * 0.08 : 0, zz);
       if (it.kind === 'arch') { g.rotation.y = e * Math.PI / 2; g.scale.set(archSpan, 1, 1); }
+      else if (it.kind === 'ob_wall') { g.scale.set(lerp(1, 1.25, e), 1, obsDepth); }
       else { g.scale.set(1, 1, obsDepth); }
+      if (it.cue) {
+        const bob = Math.sin(it.t * 3.6 + it.phase) * 0.07;
+        it.cue.position.set(it.x, it.cueY + bob, zz + 0.15);
+      }
+      if (it.zone) {
+        it.zone.position.set(it.x, 0.048, zz);
+        const zs2 = 1.75 + Math.sin(it.t * 4.2 + it.phase) * 0.08;
+        it.zone.scale.set(zs2, zs2 * 1.15, 1);
+      }
     }
+    updateItemShadow(it, z, zs);
   }
+}
+
+// v7 충돌 유예: 겹침이 HIT_GRACE_SEC 연속으로 이어질 때만 피격. 그 안에 레인/점프/슬라이드로 빠져나가면 무피격!
+const HIT_GRACE_SEC = 0.11;
+let lastNearMissT = -9;
+function nearMiss(it) {
+  if (G.state !== 'playing') return;
+  G.nearMisses = (G.nearMisses || 0) + 1;
+  if (G.time - lastNearMissT < 0.9) return;
+  lastNearMissT = G.time;
+  const gz = (G.dist - it.distAt) * G.zScale;
+  burst(G.px, G.py + 1.0, 0.3, 0x9fe8ff, 5, 2.8, 0.08);
+  floaty(G.px, G.py + 2.4, gz, '아슬아슬!', 'blue');
+  SFX.tick();
+  if (snake && snake.bounce) snake.bounce(2.2);
 }
 
 function collideItems(dt, speed) {
   const px = G.px, py = G.py;
-  const pTop = py + (G.sliding > 0 ? 0.5 : 1.25);
+  const sliding = G.sliding > 0;
+  // v7 플레이어 히트박스(시각 높이보다 너그럽게): 서 있으면 머리 끝(2.5m)보다 0.4m 아래까지,
+  // 슬라이드하면 납작해진 몸통(0.78m)만 본다.
+  const pTop = py + (sliding ? 0.78 : 2.10);
   const win = 0.82 + Math.abs(speed) * dt * 0.6;
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
@@ -517,17 +891,28 @@ function collideItems(dt, speed) {
     const dx = Math.abs(px - it.x);
     if (it.type === 'collect') {
       const isCoin = it.kind === 'coin';
+      const isCk = isCookieKind(it.kind);
       const yc = py + 0.7;
-      // 하트는 조금 더 너그러운 판정(낮게 떠 있어 점프 없이도 획득)
-      const rx = it.kind === 'heart' ? 1.35 : (isCoin ? 1.15 : 1.3);
-      const ry = it.kind === 'heart' ? 1.5 : (isCoin ? 1.25 : 1.45);
+      const mp = it.magP || 0;
+      // 하트·쿠키는 조금 더 너그러운 판정(낮게 떠 있어 점프 없이도 획득)
+      const rx = (isCk ? 1.5 : (it.kind === 'heart' ? 1.35 : (isCoin ? 1.15 : 1.3))) + 0.6 * mp;
+      const ry = (isCk ? 1.6 : (it.kind === 'heart' ? 1.5 : (isCoin ? 1.25 : 1.45))) + 3.0 * mp;
       if (dx < rx && Math.abs(yc - it.baseY) < ry) {
         collectItem(it, i);
       }
     } else {
-      if (dx < it.hitW && py < it.top - 0.05 && pTop > it.bottom + 0.02) {
-        if (G.boostT > 0 || G.invuln > 0) smashItem(it, i);
-        else hitItem(it, i);
+      // v7 히트박스 정비: 머리 끝·장식 여백을 빼고 시각 크기보다 살짝 너그럽게
+      const hit = dx < it.hitW * 0.88 && py < it.top - 0.08 && pTop > it.bottom + 0.08;
+      if (hit) {
+        if (G.boostT > 0 || G.invuln > 0 || (G.buffs && G.buffs.speed > 0)) {
+          smashItem(it, i);
+        } else {
+          it.grace = (it.grace || 0) + dt;
+          if (it.grace >= HIT_GRACE_SEC) hitItem(it, i);   // 방패가 있으면 hitItem 이 막아 준다
+        }
+      } else {
+        if ((it.grace || 0) > 0 && !it.grazed) { it.grazed = true; nearMiss(it); }
+        it.grace = Math.max(0, (it.grace || 0) - dt * 2.5);
       }
     }
   }

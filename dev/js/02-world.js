@@ -23,6 +23,33 @@ scene.add(dirLight);
 const fillLight = new THREE.DirectionalLight(0xeef9ff, 0);
 fillLight.position.set(6, 5, -10);
 scene.add(fillLight);
+// v7 림라이트 — 뒤쪽 위에서 가장자리를 감싸는 역광(스테이지별 색감 대비). 푸른뱀돌이 하늘색이 날아가지 않게 은은하게만.
+const rimLight = new THREE.DirectionalLight(0xbfefff, 0.5);
+rimLight.position.set(-6, 8, -9);
+scene.add(rimLight);
+
+// v7 스테이지별 조명 세기 · 림라이트 색 · 비네팅 색/농도 (applyTheme 에서 보간)
+const STAGE_LIGHT = [
+  { hemi: 1.16, dir: 1.12, rim: 0xcff2ff, rimI: 0.42 },   // 낮
+  { hemi: 0.98, dir: 0.86, rim: 0x8fb4ff, rimI: 0.95 },   // 밤 — 달빛 림
+  { hemi: 1.14, dir: 1.10, rim: 0xc6f4ff, rimI: 0.55 },   // 바다
+  { hemi: 1.10, dir: 1.08, rim: 0xdcf5ff, rimI: 0.48 },   // 산
+  { hemi: 1.04, dir: 0.94, rim: 0xc9a8ff, rimI: 0.95 },   // 우주 — 보라 림
+  { hemi: 1.08, dir: 1.02, rim: 0xffe2bc, rimI: 0.62 },   // 수성
+  { hemi: 1.10, dir: 1.04, rim: 0xffd28c, rimI: 0.75 },   // 금성
+  { hemi: 1.14, dir: 1.10, rim: 0xc6f2ff, rimI: 0.50 },   // 지구
+  { hemi: 1.06, dir: 1.00, rim: 0xffb48c, rimI: 0.75 },   // 화성
+  { hemi: 1.06, dir: 1.00, rim: 0xffd8a2, rimI: 0.68 },   // 목성
+  { hemi: 1.06, dir: 1.00, rim: 0xffe4b4, rimI: 0.62 },   // 토성
+  { hemi: 1.06, dir: 1.00, rim: 0xb8fff6, rimI: 0.72 },   // 천왕성
+  { hemi: 1.08, dir: 1.02, rim: 0x8fe4ff, rimI: 0.88 }    // 해왕성 — 메탄가스 푸른 림
+];
+// [r, g, b, alpha] — 가장자리로 퍼지는 비네팅 색과 농도
+const STAGE_VIG = [
+  [255, 232, 190, 0.15], [6, 10, 40, 0.55], [8, 66, 118, 0.30], [28, 58, 40, 0.26],
+  [10, 2, 42, 0.62], [34, 28, 24, 0.46], [86, 32, 4, 0.44], [10, 50, 112, 0.30],
+  [64, 14, 6, 0.48], [42, 20, 64, 0.46], [54, 36, 14, 0.46], [4, 30, 52, 0.52], [2, 16, 38, 0.66]
+];
 
 // ---------------------------------------------------------------- shared geometry / materials
 const GEO = {
@@ -137,6 +164,45 @@ for (const sx of [-1, 1]) {
   curbGroup.add(c);
 }
 scene.add(curbGroup);
+
+// ---------------------------------------------------------------- v7 접지 그림자 (contact shadow)
+// A soft radial blob laid on the ground. Every obstacle / collectible / cookie / the snake itself
+// gets one, sized and faded by its height above the ground — so a jump reads at a glance.
+const SHADOW_TEX = makeCanvas(128, 128, (g, w, h) => {
+  const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+  gr.addColorStop(0.00, 'rgba(0,0,0,0.90)');
+  gr.addColorStop(0.38, 'rgba(0,0,0,0.58)');
+  gr.addColorStop(0.72, 'rgba(0,0,0,0.20)');
+  gr.addColorStop(1.00, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+const shadowGeo = new THREE.PlaneGeometry(1, 1);
+const shadowPool = [];
+function makeShadowMesh() {
+  const mat = new THREE.MeshBasicMaterial({ map: SHADOW_TEX, color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false, fog: false });
+  const m = new THREE.Mesh(shadowGeo, mat);
+  m.rotation.x = -Math.PI / 2;
+  m.renderOrder = 1;
+  m.visible = false;
+  scene.add(m);
+  return m;
+}
+function acquireShadow() {
+  const m = shadowPool.pop() || makeShadowMesh();
+  m.visible = true;
+  return m;
+}
+function releaseShadow(m) {
+  if (!m) return;
+  m.visible = false;
+  shadowPool.push(m);
+}
+function placeShadow(m, x, z, w, d, opacity) {
+  if (!m) return;
+  m.position.set(x, 0.032, z);
+  m.scale.set(w, d, 1);
+  m.material.opacity = clamp(opacity, 0, 1);
+}
 
 // ---------------------------------------------------------------- sky props (camera children = painted sky)
 const HALO_TEX = makeHaloTex();
@@ -1037,6 +1103,13 @@ function applyTheme() {
   hemi.color.setHex(numMix(A.hemiSky, B.hemiSky, t));
   hemi.groundColor.setHex(numMix(A.hemiGround, B.hemiGround, t));
   dirLight.color.setHex(numMix(A.dir, B.dir, t));
+  // v7 조명 대비: 스테이지별 반구광·키라이트 세기 + 색 있는 림라이트
+  const LA = STAGE_LIGHT[G.stageVisualPrev] || STAGE_LIGHT[0];
+  const LB = STAGE_LIGHT[G.stageVisual] || STAGE_LIGHT[0];
+  hemi.intensity = lerp(LA.hemi, LB.hemi, t);
+  dirLight.intensity = lerp(LA.dir, LB.dir, t);
+  rimLight.color.setHex(numMix(LA.rim, LB.rim, t));
+  rimLight.intensity = lerp(LA.rimI, LB.rimI, t);
   roadMat.color.setHex(numMix(A.road, B.road, t));
   groundMat.color.setHex(numMix(A.ground, B.ground, t));
   curbMat.color.setHex(numMix(A.curb, B.curb, t));
