@@ -457,9 +457,10 @@ const V8_STAGE = [
 })();
 
 // ---------------------------------------------------------------- upgrade road / ground / curb materials
-V8_STATE.roadMat = new THREE.MeshStandardMaterial({ color: 0xf7e1ae, map: V8_TEX.roadAlbedo, bumpMap: V8_TEX.roadBump, bumpScale: 0.045, roughnessMap: V8_TEX.roadRough, roughness: 1.0, metalness: 0.05, envMapIntensity: 0.14 });
+// v8.2: colour lives inside the per-stage floor textures (02c-floor.js), so the base colour stays white.
+V8_STATE.roadMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: V8_TEX.roadAlbedo, bumpMap: V8_TEX.roadBump, bumpScale: 0.045, roughnessMap: V8_TEX.roadRough, roughness: 1.0, metalness: 0.05, envMapIntensity: 0.14 });
 v8PatchStd(V8_STATE.roadMat, { rim: 0.0, rimPower: 3.0 });
-V8_STATE.groundMat = new THREE.MeshStandardMaterial({ color: 0x74d45c, map: V8_TEX.groundAlbedo, bumpMap: V8_TEX.groundBump, bumpScale: 0.05, roughnessMap: V8_TEX.groundRough, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.05 });
+V8_STATE.groundMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: V8_TEX.groundAlbedo, bumpMap: V8_TEX.groundBump, bumpScale: 0.05, roughnessMap: V8_TEX.groundRough, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.05 });
 v8PatchStd(V8_STATE.groundMat, { rim: 0.0, rimPower: 3.0 });
 V8_STATE.curbMat = new THREE.MeshStandardMaterial({ color: 0xffd76a, bumpMap: V8_TEX.stoneBump, bumpScale: 0.04, roughnessMap: V8_TEX.rockRough, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.10 });
 v8PatchStd(V8_STATE.curbMat, { rim: 0.12, rimPower: 2.6 });
@@ -514,7 +515,7 @@ ${V8_CAUSTIC_GLSL}
 void main(){
   vec2 wuv = vW.xz;
   float t = uTime;
-  float zz = wuv.y + uDist * 0.55;
+  float zz = wuv.y - uDist * 0.55;   // v8.2: waves flow toward the player (+z)
   float dx = cos(wuv.x * 0.9 + zz * 0.35 + t * 1.25) * 0.10 + cos((wuv.x + zz) * 1.9 - t * 1.9) * 0.045;
   float dz = cos(zz * 1.1 - t * 1.05) * 0.09 + cos((wuv.x - zz) * 1.6 + t * 1.7) * 0.045;
   vec3 N = normalize(vec3(dx, 1.0, dz));
@@ -532,8 +533,8 @@ void main(){
   vec3 glint = uSunCol * (pow(sd, 220.0) * 2.6 + pow(sd, 14.0) * 0.32);
   float ringBand = smoothstep(0.16, 0.04, abs(R.y - 0.12)) * uRingK;
   vec3 ring = uRingCol * ringBand * 0.6;
-  float ca = v8caustic(wuv * 0.085 + vec2(0.0, uDist * 0.02), t * 0.55);
-  float ca2 = v8caustic(wuv * 0.055 - vec2(uDist * 0.013, 0.0), t * 0.42 + 3.0);
+  float ca = v8caustic(wuv * 0.085 - vec2(0.0, uDist * 0.02), t * 0.55);
+  float ca2 = v8caustic(wuv * 0.055 - vec2(0.0, uDist * 0.013), t * 0.42 + 3.0);
   float caust = clamp(ca + ca2 * 0.7, 0.0, 2.2) * uCaustics;
   float shim = pow(v8noise(wuv * 1.7 + vec2(t * 0.6, zz * 0.8)), 6.0);
   vec3 body = mix(uDeep, uShallow, 0.42 + 0.34 * ndv + 0.15 * shim);
@@ -588,7 +589,7 @@ void main(){
   sky = mix(sky, uSkyTop, smoothstep(0.2, 0.8, ry));
   float sd = max(dot(R, normalize(uSunDir)), 0.0);
   vec3 glint = uSunCol * (pow(sd, 160.0) * 2.2 + pow(sd, 10.0) * 0.3);
-  float ca = v8caustic(vec2(vW.x, vW.z + uDist) * 0.085, t * 0.55);
+  float ca = v8caustic(vec2(vW.x, vW.z - uDist) * 0.085, t * 0.55);
   vec3 col = mix(mix(uDeep, uShallow, 0.78), sky, fres);
   col += glint * (0.4 + 0.6 * fres);
   col += uFoam * ca * uCaustics * 0.6;
@@ -622,7 +623,7 @@ varying vec3 vW; varying vec2 vUv;
 uniform float uTime, uDist, uCaustics; uniform vec3 uColor, uCamPos;
 ${V8_CAUSTIC_GLSL}
 void main(){
-  vec2 p = vec2(vW.x, vW.z + uDist);
+  vec2 p = vec2(vW.x, vW.z - uDist);
   float c = v8caustic(p * 0.085, uTime * 0.55) + v8caustic(p * 0.055 + 3.0, uTime * 0.42) * 0.65;
   float edge = smoothstep(4.6, 2.4, abs(vW.x));
   float dist = length(uCamPos - vW);
@@ -986,9 +987,9 @@ function v8ApplyTheme(A, B, t) {
     const ia = clamp((G.stageVisualPrev | 0), 0, V8_STAGE.length - 1), ib = clamp((G.stageVisual | 0), 0, V8_STAGE.length - 1);
     const SA = V8_STAGE[ia] || V8_STAGE[0], SB = V8_STAGE[ib] || V8_STAGE[0];
     const ts = smooth(t);
-    V8_STATE.roadMat.color.setHex(numMix(A.road, B.road, ts));
-    V8_STATE.groundMat.color.setHex(numMix(A.ground, B.ground, ts));
-    V8_STATE.curbMat.color.setHex(numMix(A.curb, B.curb, ts));
+    // v8.2: road / ground / curb colours & textures are owned by the stage floor themes (02c-floor.js, v8FloorFrame)
+    V8_STATE.roadMat.color.setHex(0xffffff);
+    V8_STATE.groundMat.color.setHex(0xffffff);
     // 12) ACES exposure per stage
     V8_STATE.exp = lerp(SA.exp, SB.exp, ts);
     if (V8_STATE.toneMapping) renderer.toneMappingExposure = V8_STATE.exp;
@@ -1057,9 +1058,11 @@ function v8Frame(dt) {
   try {
     const t = G.time;
     const playing = G.state === 'playing';
-    const speed = (playing || G.state === 'paused') ? (G.speed || 0) : 0;
+    const speed = playing ? (G.speed || 0) : 0;   // paused / title: freeze world scroll (v8.2)
     const dist = G.dist || 0;
     V8_STATE.time = t; V8_STATE.dist = dist;
+    // v8.2: scroll road/ground/curb textures (and puddles) in world-distance space so the floor moves with G.dist
+    if (typeof v8FloorFrame === 'function') v8FloorFrame(dt, dist);
     V8_WATER_UNI.uTime.value = t;
     V8_WATER_UNI.uDist.value = dist;
     V8_WATER_UNI.uCamPos.value.copy(camera.position);
@@ -1092,12 +1095,10 @@ function v8Frame(dt) {
       const p = V8_PUDDLES[i];
       p.visible = showPud;
       if (!showPud) continue;
-      p.position.z += speed * dt;
-      if (p.position.z > 13) {
-        p.position.z -= rand(95, 165);
-        p.position.x = rand(-3.4, 3.4);
-        p.scale.set(rand(0.5, 1.25), rand(0.35, 1.15), 1);
-      }
+      // v8.2: puddle z is derived from world distance (G.dist) — freezes on pause, never slips against the road scroll
+      const u = p.userData;
+      if (u.d0 == null) { u.d0 = p.position.z; u.span = 178; }
+      p.position.z = ((u.d0 + dist + 165) % u.span + u.span) % u.span - 165;
     }
     V8_CAUSTIC_PLANE.visible = !title && V8_STATE.caustic > 0.012;
 

@@ -118,8 +118,8 @@ function updateStageUI() {
   const w = elTrack.clientWidth;
   if (fill && w) fill.style.width = ((w - 26) * (G.stage / (STAGES.length - 1))).toFixed(1) + 'px';
   elStageChip.textContent = 'STAGE ' + (G.stage + 1) + ' · ' + STAGES[G.stage].name;
-  // 조작 가이드·레인 탭 설명 문구는 STAGE 1(낮)에서만 (물결 피드백 자체는 모든 스테이지에서 동작)
-  // v8.1: 레인 탭 설명 태그도 설명 스테이지(지상 STAGE 1 · 우주 STAGE 5)에서만
+  // 조작 가이드·레인 스와이프 설명 문구는 STAGE 1(낮)에서만 (물결 피드백 자체는 모든 스테이지에서 동작)
+  // v8.1: 스와이프 안내 태그도 설명 스테이지(지상 STAGE 1 · 우주 STAGE 5)에서만
   if (typeof frameEl !== 'undefined') frameEl.classList.toggle('guide-lv1', G.stage === 0 || G.stage === 4);
 }
 function updateGaugeUI() {
@@ -152,7 +152,7 @@ function resetBestHud() {
   lastHudBest = -1;
   setBestHud(G.best.score);
 }
-// 3레인 탭·스크럽 시각 피드백: 누른/지나간 구역에 잠깐 화살표·물결이 번쩍
+// 3레인 스와이프 시각 피드백: 옮겨간 차로 구역에 잠깐 화살표·물결이 번쩍
 let laneFxTimer = 0;
 function laneFlash(lane) {
   const z = elLaneZones[String(lane)];
@@ -1737,14 +1737,12 @@ function initInput() {
   press($('#btnSlide'), doSlide);
   press(elBoostBtn, activateBoost);
 
-  // ---- 놀이 영역 제스처 (2.5D): 탭=3구역 레인 직접 이동 · 더블탭=점프 · 좌우 드래그=레인 스크럽 · 위/아래 스와이프=점프/슬라이드
+  // ---- 놀이 영역 제스처 (v8.2, 스와이프 중심 · 2.5D)
+  //  좌우 스와이프 1회 = 1차로만 이동(한 제스처에 한 번) · 위 스와이프 / 두 번 탭 = 점프 · 아래 스와이프 = 슬라이드
+  //  단일 탭으로는 레인이 바뀌지 않는다(옛 3구역 탭·좌우 스크럽 이동 제거).
   let sw = null;
   const DOUBLE_TAP_MS = 320;
-  const laneFromX = (clientX) => {
-    const r = frameEl.getBoundingClientRect();
-    const f = clamp((clientX - r.left) / Math.max(1, r.width), 0, 0.999);
-    return f < 1 / 3 ? -1 : (f < 2 / 3 ? 0 : 1);
-  };
+  const SWIPE_MIN_PX = 16;
   frameEl.addEventListener('pointerdown', e => {
     if (G.state !== 'playing') { sw = null; return; }
     dismissTutorial();
@@ -1752,49 +1750,41 @@ function initInput() {
     const fr = frameEl.getBoundingClientRect();
     const hudR = elHud.getBoundingClientRect();
     const ctrlR = elControls.getBoundingClientRect();
-    // 탭·좌우 스크럽은 상단 HUD 와 하단 조작 버튼 영역을 뺀 놀이 영역에서만
+    // 스와이프·탭은 상단 HUD 와 하단 조작 버튼 영역을 뺀 놀이 영역에서만
     const inPlay = e.clientY >= hudR.bottom - 2 && e.clientY <= ((ctrlR.height ? ctrlR.top : fr.bottom) + 2);
     sw = { x: e.clientX, y: e.clientY, id: e.pointerId, mode: null, inPlay };
   });
   frameEl.addEventListener('pointermove', e => {
-    if (!sw || e.pointerId !== sw.id) return;
+    if (!sw || e.pointerId !== sw.id || sw.mode) return;
     const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
-    if (!sw.mode) {
-      if (Math.hypot(dx, dy) < 14) return;
-      if (Math.abs(dx) > Math.abs(dy) * 1.05) {
-        sw.mode = 'scrub';
-        if (sw.inPlay) setLaneTo(laneFromX(e.clientX));   // 드래그 즉시 손가락 위치의 레인으로 스르륵
-      } else {
-        sw.mode = 'swipe';
-        if (dy < 0) doJump(); else doSlide();
-      }
-      return;
+    if (Math.hypot(dx, dy) < SWIPE_MIN_PX) return;
+    if (!sw.inPlay) { sw.mode = 'ignore'; return; }
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      // 좌우 스와이프: 1회 = 1차로만 (길게 끌어도 1칸, 이 제스처에서는 더 이상 반응하지 않음)
+      sw.mode = 'swipe-x';
+      if (G.camTarget !== 1) moveLane(dx < 0 ? -1 : 1);
+    } else if (dy < 0) {
+      sw.mode = 'swipe-up'; doJump();
+    } else {
+      sw.mode = 'swipe-down'; doSlide();
     }
-    if (sw.mode === 'scrub' && sw.inPlay) {
-      const l = laneFromX(e.clientX);
-      if (l !== G.lane) setLaneTo(l);
-    }
+    playTap.t = -1e9;   // 스와이프는 더블탭 카운트에서 제외
   });
   const endSw = e => {
     if (!sw || e.pointerId !== sw.id) return;
     if (!sw.mode && sw.inPlay && G.state === 'playing') {
+      // 이동 없는 짧은 탭: 단일 탭은 아무 일도 하지 않고, 320ms 안의 두 번째 탭만 점프 (두 번 클릭 포함)
       const now = performance.now();
-      const quick = (now - playTap.t) <= DOUBLE_TAP_MS;
-      if (G.camTarget === 1) {
-        // 2D: 놀이 영역 어디든 빠른 더블탭이면 점프 (느린 단일 탭은 그대로)
-        if (quick) { playTap.t = -1e9; G.lane = 0; doJump(); }
-        else { playTap.t = now; playTap.lane = 0; }
-      } else {
-        const lane = laneFromX(e.clientX);
-        setLaneTo(lane);   // 짧은 단일 탭 → 그 구역 레인으로 즉시 이동
-        if (quick) { playTap.t = -1e9; doJump(); }   // 같은/다른 레인 빠른 더블탭 → 이동 후 즉시 점프
-        else { playTap.t = now; playTap.lane = lane; }
-      }
+      if ((now - playTap.t) <= DOUBLE_TAP_MS) { playTap.t = -1e9; doJump(); }
+      else { playTap.t = now; playTap.lane = G.lane; }
     }
     sw = null;
   };
   frameEl.addEventListener('pointerup', endSw);
   frameEl.addEventListener('pointercancel', e => { if (sw && e.pointerId === sw.id) sw = null; });
+  // 마우스 드래그가 캔버스 밖에서 끝나도 제스처가 닫히도록
+  window.addEventListener('pointerup', endSw);
+  window.addEventListener('pointercancel', e => { if (sw && e.pointerId === sw.id) sw = null; });
 
   // keyboard — 전역(window) 리스너: 캔버스 포커스 없이도 즉시 동작
   window.addEventListener('keydown', e => {

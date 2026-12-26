@@ -45,11 +45,11 @@
   <div id="floaties"></div>
   <div id="snakeSay" class="say" aria-hidden="true"><span id="snakeSayText">끼끼!</span></div>
 
-  <!-- 3레인 직접 탭 · 좌우 스크럽 시각 피드백 (화면 왼쪽/가운데/오른쪽 3구역) -->
+  <!-- 차로 스와이프 시각 피드백 (화면 왼쪽/가운데/오른쪽 3구역) -->
   <div id="laneFx" aria-hidden="true">
-    <div class="lz left" data-lane="-1"><span class="lz-arr">‹‹</span><span class="lz-tag">왼쪽 레인</span></div>
-    <div class="lz mid" data-lane="0"><span class="lz-arr">●</span><span class="lz-tag">가운데 레인</span></div>
-    <div class="lz right" data-lane="1"><span class="lz-arr">››</span><span class="lz-tag">오른쪽 레인</span></div>
+    <div class="lz left" data-lane="-1"><span class="lz-arr">‹‹</span><span class="lz-tag">왼쪽 스와이프 · 1차로</span></div>
+    <div class="lz mid" data-lane="0"><span class="lz-arr">●</span><span class="lz-tag">가운데 차로</span></div>
+    <div class="lz right" data-lane="1"><span class="lz-arr">››</span><span class="lz-tag">오른쪽 스와이프 · 1차로</span></div>
   </div>
 
   <!-- 최초 1회 조작법 가이드 (3.5초 뒤 자동 사라짐 / 첫 입력 시 즉시 사라짐) -->
@@ -57,12 +57,12 @@
     <div class="tut-card">
       <div class="tut-title">이렇게 조작해요!</div>
       <div class="tut-lanes">
-        <div class="tut-lane"><b>‹‹</b><span>왼쪽 탭</span></div>
-        <div class="tut-lane"><b>●</b><span>가운데 탭</span></div>
-        <div class="tut-lane"><b>››</b><span>오른쪽 탭</span></div>
+        <div class="tut-lane"><b>◀</b><span>왼쪽 스와이프</span></div>
+        <div class="tut-lane"><b>1칸</b><span>한 번에 1차로</span></div>
+        <div class="tut-lane"><b>▶</b><span>오른쪽 스와이프</span></div>
       </div>
-      <div class="tut-row"><b>↑ 스와이프 · 레인 더블탭 · Space</b> 점프<br><b>↓ 스와이프</b> 슬라이드</div>
-      <div class="tut-row"><b>← → 좌우 드래그</b> 레인 이동 &nbsp;|&nbsp; <b>⚡ Shift</b> 부스트</div>
+      <div class="tut-row"><b>↑ 스와이프 · 두 번 탭 · Space</b> 점프<br><b>↓ 스와이프</b> 슬라이드</div>
+      <div class="tut-row"><b>← → 좌우 스와이프</b> 1차로씩 이동 (3차로는 두 번!) &nbsp;|&nbsp; <b>⚡ Shift</b> 부스트</div>
       <div class="tut-row"><b>📷 C</b> 시점 바꾸기 — <b>뒤에서 보기 ↔ 옆에서 보기</b></div>
       <div class="tut-row"><b>↑ 점프 · ↓ 슬라이드 · ↔ 피하기</b> 표시를 보고 피해요! &nbsp;|&nbsp; 🍪 엄마 쿠키 ⚡🧲🛡️</div>
       <div class="tut-row small">PC: ←/→ (A/D) · ↑/Space 점프 · ↓ 슬라이드 · Shift 부스트 · C 뒤에서↔옆에서</div>
@@ -159,7 +159,7 @@
       </div>
       <button id="btnStart" class="start-btn">여행 시작!</button>
       <div class="t-record" id="tRecord">최고 점수 <b>0</b> · 최고 별 <b>★ 0</b></div>
-      <div class="t-keys">화면 탭으로 레인 이동 · 레인 더블탭 점프 · 좌우 드래그 · ↑↓ 스와이프 · 💻 ←/→ (A/D) · Space · ↓ · Shift · 📷 C(뒤에서↔옆에서)</div>
+      <div class="t-keys">좌우 스와이프 1차로 이동 · 위 스와이프/두 번 탭 점프 · 아래 스와이프 슬라이드 · 💻 ←/→ (A/D) · Space · ↓ · Shift · 📷 C 시점</div>
     </div>
   </div>
 
