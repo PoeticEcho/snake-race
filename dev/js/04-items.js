@@ -387,6 +387,10 @@ function spawnItem(op, distAt) {
     } else if (it.role === 'block') {
       it.cue = acquireCue('side'); it.cueY = 3.95;
     }
+    // v8.1: 힌트는 STAGE 1(낮) · STAGE 5(우주)에서만 — 스폰 첫 프레임부터 규칙에 맞춰 숨긴다
+    const showHints = hintStageOk(G.stage | 0);
+    if (it.cue) it.cue.visible = showHints;
+    if (it.zone) it.zone.visible = showHints;
   }
   items.push(it);
 }
