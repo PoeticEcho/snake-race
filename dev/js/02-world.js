@@ -3,7 +3,13 @@ const frameEl = $('#frame');
 const canvas = $('#gl');
 const skyEl = $('#sky');
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+} catch (e) {
+  fatal('이 기기에서는 3D 그래픽(WebGL)을 켤 수 없어요. 브라우저를 새로 열거나 다른 기기에서 다시 시도해 주세요.');
+  return;
+}
 renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -68,10 +74,13 @@ const _matCache = new Map();
 function M(hex, opts) {
   const basic = !!(opts && opts.basic);
   const op = opts && opts.opacity != null ? opts.opacity : null;
-  const key = hex + '|' + (basic ? 'b' : 'l') + '|' + (op == null ? '' : op);
+  const kind = opts && opts.kind ? opts.kind : '';
+  const em = opts && opts.emissive != null ? opts.emissive : null;
+  const key = hex + '|' + (basic ? 'b' : 'l') + '|' + (op == null ? '' : op) + '|' + kind + '|' + (em == null ? '' : em);
   let m = _matCache.get(key);
   if (!m) {
     if (basic) m = new THREE.MeshBasicMaterial({ color: hex });
+    else if (typeof v8Mat === 'function') m = v8Mat(hex, opts || {});
     else m = new THREE.MeshLambertMaterial({ color: hex });
     if (op != null) { m.transparent = true; m.opacity = op; }
     _matCache.set(key, m);
@@ -83,6 +92,7 @@ function addMesh(parent, geo, hex, x, y, z, sx, sy, sz, opts) {
   m.position.set(x || 0, y || 0, z || 0);
   const ax = sx == null ? 1 : sx;
   m.scale.set(ax, sy == null ? ax : sy, sz == null ? ax : sz);
+  if (!(opts && opts.basic)) { m.castShadow = true; m.receiveShadow = true; }
   parent.add(m);
   return m;
 }
@@ -1145,4 +1155,6 @@ function applyTheme() {
     ex.group.visible = op > 0.02;
     for (let i = 0; i < ex.mats.length; i++) ex.mats[i].opacity = ex.base[i] * op;
   }
+  // v8 cinematic theme (ACES exposure · water · rays · rim · grade · env)
+  if (typeof v8ApplyTheme === 'function') v8ApplyTheme(A, B, t);
 }

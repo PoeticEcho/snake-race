@@ -15,8 +15,11 @@ function makeCoinFaceTex() {
   });
 }
 const coinFaceTex = makeCoinFaceTex();
-const coinSideMat = new THREE.MeshLambertMaterial({ color: 0xd98f00 });
-const coinFaceMat = new THREE.MeshLambertMaterial({ map: coinFaceTex, emissive: 0x3a2400 });
+// v8: metal PBR coins (shiny gold, catches the environment) + per-coin soft bloom halo
+const coinSideMat = v8Mat(0xd98f00, { kind: 'metal' });
+const coinFaceMat = new THREE.MeshStandardMaterial({ map: coinFaceTex, emissive: 0x3a2400, emissiveIntensity: 0.7, roughness: 0.32, metalness: 0.65, envMapIntensity: 0.5 });
+v8PatchStd(coinFaceMat, { rim: 0.35, rimPower: 2.2 });
+const coinHaloMat = new THREE.SpriteMaterial({ map: HALO_TEX, color: 0xffd45a, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
 const coinGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.13, 24);
 
 function makeStarGeo() {
@@ -34,11 +37,13 @@ function makeStarGeo() {
   return geo;
 }
 const starGeoU = makeStarGeo();
-const starMatGold = new THREE.MeshLambertMaterial({ color: 0xffd23a, emissive: 0x7a4800 });
+// v8: warm gold PBR star with emissive glow (feeds the emissive bloom halo)
+const starMatGold = new THREE.MeshStandardMaterial({ color: 0xffd23a, emissive: 0xffb300, emissiveIntensity: 0.55, roughness: 0.28, metalness: 0.7, envMapIntensity: 0.6 });
+v8PatchStd(starMatGold, { rim: 0.45, rimPower: 2.0, trans: 0.15, transColor: 0xfff0a0 });
 const starHaloMat = new THREE.SpriteMaterial({ map: HALO_TEX, color: 0xffe066, transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
 
 // ---- obstacle materials / illustrated sprite obstacles (./assets)
-const archMat = new THREE.MeshLambertMaterial({ color: 0xf2dcb0 });
+const archMat = v8Mat(0xf2dcb0, { kind: 'wood' });
 
 // sprite obstacle table: w = world width, bottom = height of the sprite's bottom edge above the ground
 // (aspect = cropped texture width / height — keeps the collision box on the visible shape)
@@ -59,14 +64,20 @@ const BUILDERS = {
     const inner = new THREE.Group();
     const m = new THREE.Mesh(coinGeo, [coinSideMat, coinFaceMat, coinFaceMat]);
     m.rotation.x = Math.PI / 2;
+    m.castShadow = true; m.receiveShadow = true;
     inner.add(m);
+    const halo = new THREE.Sprite(coinHaloMat);
+    halo.scale.set(1.75, 1.75, 1); halo.position.z = -0.12;
+    g.add(halo);
     g.add(inner); g.userData.inner = inner;
     return g;
   },
   star() {
     const g = new THREE.Group();
     const inner = new THREE.Group();
-    inner.add(new THREE.Mesh(starGeoU, starMatGold));
+    const sm = new THREE.Mesh(starGeoU, starMatGold);
+    sm.castShadow = true;
+    inner.add(sm);
     const halo = new THREE.Sprite(starHaloMat); halo.scale.set(2.2, 2.2, 1); halo.position.z = -0.2; inner.add(halo);
     g.add(inner); g.userData.inner = inner;
     return g;
@@ -91,12 +102,16 @@ const BUILDERS = {
   arch() {
     const g = new THREE.Group();
     const arc = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.23, 10, 26, Math.PI), archMat);
-    arc.position.set(0, 0.04, 0); g.add(arc);
-    addMesh(g, GEO.sph, 0xe0c48e, -1.45, 0.16, 0, 0.32, 0.2, 0.34);
-    addMesh(g, GEO.sph, 0xe0c48e, 1.45, 0.16, 0, 0.32, 0.2, 0.34);
+    arc.position.set(0, 0.04, 0); arc.castShadow = true; arc.receiveShadow = true; g.add(arc);
+    addMesh(g, GEO.sph, 0xe0c48e, -1.45, 0.16, 0, 0.32, 0.2, 0.34, { kind: 'stone' });
+    addMesh(g, GEO.sph, 0xe0c48e, 1.45, 0.16, 0, 0.32, 0.2, 0.34, { kind: 'stone' });
     addMesh(g, GEO.sph, 0xffa53a, 0, 1.74, 0, 0.26, 0.26, 0.26, { basic: true });
     addMesh(g, GEO.sph, 0x8fe6ff, -0.7, 1.42, 0, 0.11, 0.16, 0.11, { basic: true });
     addMesh(g, GEO.sph, 0x8fe6ff, 0.7, 1.42, 0, 0.11, 0.16, 0.11, { basic: true });
+    // v8 bloom: the gate arch's glowing lanterns bleed soft halos
+    const g1 = v8GlowSprite(0xffb347, 1.9, 0.7); g1.position.set(0, 1.74, 0.1); g.add(g1);
+    const g2 = v8GlowSprite(0x8fe6ff, 1.1, 0.55); g2.position.set(-0.7, 1.42, 0.1); g.add(g2);
+    const g3 = v8GlowSprite(0x8fe6ff, 1.1, 0.55); g3.position.set(0.7, 1.42, 0.1); g.add(g3);
     return g;
   },
   // v7 전신 막기 장애물(block) — 바닥부터 머리 위(3m)까지 꽉 찬 돌기둥 벽. 레인을 옮겨 피한다.
@@ -104,15 +119,18 @@ const BUILDERS = {
     const idx = clamp(G.stage | 0, 0, STAGES.length - 1);
     const P = STAGES[idx].pal;
     const g = new THREE.Group();
-    addMesh(g, GEO.box, P.rock2, 0, 1.50, 0, 1.58, 3.00, 0.98);
-    addMesh(g, GEO.box, P.rock, 0, 3.06, 0, 1.78, 0.36, 1.12);
-    addMesh(g, GEO.box, P.rock, 0, 0.24, 0, 1.84, 0.48, 1.18);
-    addMesh(g, GEO.box, P.rock2, 0, 1.55, 0.42, 0.5, 2.96, 0.24);
-    const a = addMesh(g, GEO.dode, P.rock, 0.52, 2.25, 0.36, 0.50, 0.42, 0.38); a.rotation.set(0.4, 0.8, 0.2);
-    const b = addMesh(g, GEO.dode, P.rock, -0.54, 1.12, 0.40, 0.54, 0.44, 0.40); b.rotation.set(0.2, 1.9, 0.3);
-    const c = addMesh(g, GEO.dode, P.rock, 0.20, 0.86, 0.46, 0.36, 0.30, 0.30); c.rotation.set(0.7, 0.3, 0.3);
-    addMesh(g, GEO.octa, P.ring, 0, 3.40, 0, 0.34, 0.44, 0.34);
+    addMesh(g, GEO.box, P.rock2, 0, 1.50, 0, 1.58, 3.00, 0.98, { kind: 'stone' });
+    addMesh(g, GEO.box, P.rock, 0, 3.06, 0, 1.78, 0.36, 1.12, { kind: 'stone' });
+    addMesh(g, GEO.box, P.rock, 0, 0.24, 0, 1.84, 0.48, 1.18, { kind: 'stone' });
+    addMesh(g, GEO.box, P.rock2, 0, 1.55, 0.42, 0.5, 2.96, 0.24, { kind: 'stone' });
+    const a = addMesh(g, GEO.dode, P.rock, 0.52, 2.25, 0.36, 0.50, 0.42, 0.38, { kind: 'rock' }); a.rotation.set(0.4, 0.8, 0.2);
+    const b = addMesh(g, GEO.dode, P.rock, -0.54, 1.12, 0.40, 0.54, 0.44, 0.40, { kind: 'rock' }); b.rotation.set(0.2, 1.9, 0.3);
+    const c = addMesh(g, GEO.dode, P.rock, 0.20, 0.86, 0.46, 0.36, 0.30, 0.30, { kind: 'rock' }); c.rotation.set(0.7, 0.3, 0.3);
+    addMesh(g, GEO.octa, P.ring, 0, 3.40, 0, 0.34, 0.44, 0.34, { kind: 'crystal' });
     addMesh(g, GEO.octa, P.crystal, 0, 3.42, 0, 0.16, 0.26, 0.16, { basic: true });
+    // v8: glowing crystal crown + crevice AO skirt at the base
+    const halo = v8GlowSprite(P.crystal, 2.0, 0.62); halo.position.set(0, 3.42, 0.1); g.add(halo);
+    const skirt = v8AddAO(g, 1.05, 0.55); skirt.position.y = 0.03; skirt.scale.set(2.1, 1.35, 1);
     return g;
   },
   // v7 엄마가 만들어 준 특수 쿠키 3종 — 스프라이트(쿠키 원반 + 엠블럼) + 반짝 글로우 링
@@ -120,6 +138,9 @@ const BUILDERS = {
   ck_magnet() { return buildCookie('magnet'); },
   ck_shield() { return buildCookie('shield'); }
 };
+// v8.1: 조작 힌트(↑ 점프 · ↓ 슬라이드 · ↔ 피하기 뱃지 + 통과 구역)는 지상 첫 스테이지(STAGE 1 · 낮)와
+// 우주 첫 스테이지(STAGE 5 · 우주)에서만 보여 준다. STAGE 2~4·6~13·별비 보너스에서는 숨김.
+function hintStageOk(idx) { return idx === 0 || idx === 4; }
 const OBS_INFO = {
   ob_rock:        { hitW: 0.74, top: 1.30, bottom: 0, role: 'low' },
   ob_boulder:     { hitW: 0.82, top: 1.15, bottom: 0, role: 'low' },
@@ -141,6 +162,8 @@ for (const k in SPR_OBS) {
     sp.scale.set(def.w, h, 1);
     sp.position.set(0, def.bottom + h / 2, 0);
     g.add(sp);
+    // v8: invisible shape casts the soft directional sun shadow for this illustrated obstacle
+    v8ShadowProxy(g, def.w * 0.78, h * 0.8, 0.9, 0, def.bottom + h * 0.5, 0);
     return g;
   };
 }
@@ -767,6 +790,7 @@ function updateItems(dt) {
   const obsDepth = lerp(1, 0.6, e);
   const archSpan = lerp(1, 0.5, e);
   const magOn = G.state === 'playing' && G.buffs && G.buffs.magnet > 0;
+  const hintsOn = hintStageOk(G.stage | 0);
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
     let z = G.dist - it.distAt;
@@ -850,11 +874,13 @@ function updateItems(dt) {
       if (it.cue) {
         const bob = Math.sin(it.t * 3.6 + it.phase) * 0.07;
         it.cue.position.set(it.x, it.cueY + bob, zz + 0.15);
+        it.cue.visible = hintsOn;
       }
       if (it.zone) {
         it.zone.position.set(it.x, 0.048, zz);
         const zs2 = 1.75 + Math.sin(it.t * 4.2 + it.phase) * 0.08;
         it.zone.scale.set(zs2, zs2 * 1.15, 1);
+        it.zone.visible = hintsOn;
       }
     }
     updateItemShadow(it, z, zs);

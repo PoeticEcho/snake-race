@@ -243,14 +243,18 @@ function buildSnake() {
   // v5.2 쨍한 하늘색: the plush partly self-glows with its own texture (emissiveMap) so the
   // bright sky blue & cobalt spots stay true under any stage light (night / space / neptune),
   // while the lit part (color) still gives soft 3D shading. Slightly lower roughness = clean highlight.
-  const EM_INT = 0.55;
+  const EM_INT = 0.34;   // v8: under ACES tone mapping this keeps the plush sky-blue (#94daff) saturated
   const PLUSH_DIFF = 0xb4b4b4;
   const matSpring = new THREE.MeshStandardMaterial({ map: springTex, emissiveMap: springTex, bumpMap: bumpTex, bumpScale: 0.012, roughness: 0.72, metalness: 0, color: PLUSH_DIFF, emissive: 0xffffff, emissiveIntensity: EM_INT });
   const matHead = new THREE.MeshStandardMaterial({ map: headTex, emissiveMap: headTex, bumpMap: bumpTex, bumpScale: 0.012, roughness: 0.72, metalness: 0, color: PLUSH_DIFF, emissive: 0xffffff, emissiveIntensity: EM_INT });
+  // v8: cloth roughness map (plush fibres catch light) + fresnel rim + soft backlit translucency
   const matEye = new THREE.MeshBasicMaterial({ color: 0x15151d });
   const matMouth = new THREE.MeshBasicMaterial({ color: 0x1d2430 });
   const matBlush = new THREE.MeshBasicMaterial({ color: 0xff8fa8, transparent: true, opacity: 0.55, depthWrite: false });
   const matLoop = new THREE.MeshStandardMaterial({ color: 0xd7e3ee, roughness: 0.7, metalness: 0 });
+  if (typeof v8PatchSnakeMat === 'function') {
+    v8PatchSnakeMat(matSpring); v8PatchSnakeMat(matHead); v8PatchSnakeMat(matLoop, { loop: true });
+  }
   const flashMats = [matSpring, matHead];
 
   // ---------------------------------------------------------------- hierarchy

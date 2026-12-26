@@ -119,7 +119,8 @@ function updateStageUI() {
   if (fill && w) fill.style.width = ((w - 26) * (G.stage / (STAGES.length - 1))).toFixed(1) + 'px';
   elStageChip.textContent = 'STAGE ' + (G.stage + 1) + ' · ' + STAGES[G.stage].name;
   // 조작 가이드·레인 탭 설명 문구는 STAGE 1(낮)에서만 (물결 피드백 자체는 모든 스테이지에서 동작)
-  if (typeof frameEl !== 'undefined') frameEl.classList.toggle('guide-lv1', G.stage === 0);
+  // v8.1: 레인 탭 설명 태그도 설명 스테이지(지상 STAGE 1 · 우주 STAGE 5)에서만
+  if (typeof frameEl !== 'undefined') frameEl.classList.toggle('guide-lv1', G.stage === 0 || G.stage === 4);
 }
 function updateGaugeUI() {
   const n = Math.round(clamp(G.boostGauge, 0, 100) / 10);
@@ -165,10 +166,11 @@ function laneFlash(lane) {
 }
 // 최초 1회 조작법 가이드 (?tutorial=1 로 언제든 다시 볼 수 있음) — STAGE 1(낮) 전용
 let tutTimer = 0;
+let spaceTutorialShown = false;   // v8.1: 우주 첫 스테이지(STAGE 5) 설명 가이드는 한 판에 한 번
 function tutorialForced() {
   try { return /(?:\?|&)tutorial=1\b/.test(location.search); } catch (e) { return false; }
 }
-function tutorialStageOk() { return G.stage === 0; }   // 설명 가이드는 레벨 1(STAGE 1 · 낮)에서만
+function tutorialStageOk() { return G.stage === 0 || G.stage === 4; }   // v8.1: 설명 가이드는 STAGE 1(낮)과 STAGE 5(우주)에서만
 function showTutorial(ms) {
   if (!elTutorial) return;
   if (!tutorialStageOk()) { dismissTutorial(); return; }
@@ -1003,6 +1005,7 @@ function resetRun() {
   G.cookiesPicked = 0; G.shieldsBlocked = 0; G.nearMisses = 0;
   hideBonusUi();
   resetBonusSpawn();
+  spaceTutorialShown = false;
   playTap.t = -1e9; playTap.lane = 0;
   clearItems();
   resetHeartSpawn();
@@ -1329,7 +1332,13 @@ function onStageChange(idx) {
   if (G.hearts > 1) clearHeartItems();   // 하트가 2개 이상이 되면 남아 있던 회복 하트는 치운다
   resetStageHeartSpawn();                // 스테이지당 1개: 새 스테이지에서 다시 한 번 기회
   planStageCookies(idx, G.stageStart, stageLen(idx));   // v7: 스테이지마다 엄마의 쿠키 2개
-  if (idx >= 1) dismissTutorial();       // 조작 가이드·레인 탭 안내는 STAGE 1(낮) 전용 — 스테이지 넘어가면 즉시 숨김
+  // v8.1: 조작 가이드·힌트는 지상 첫 스테이지(STAGE 1 · 낮)와 우주 첫 스테이지(STAGE 5 · 우주)에서만.
+  // STAGE 2~4(밤·바다·산)·STAGE 6~13(수성~해왕성)에서는 즉시 숨긴다.
+  if (idx === 4) {
+    if (!spaceTutorialShown) { spaceTutorialShown = true; showTutorial(3800); }
+  } else if (idx !== 0) {
+    dismissTutorial();
+  }
   updateStageUI();
   if (idx === STAGES.length - 1) {
     // STAGE 13 (해왕성): 메인 BGM → 48초 「푸른뱀돌이송」 한 번 재생(loop=false)으로 크로스페이드.
@@ -1607,7 +1616,7 @@ function updateCamera(dt) {
 function resize() {
   frameW = frameEl.clientWidth; frameH = frameEl.clientHeight;
   if (!frameW || !frameH) return;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, (typeof v8DPRCap === 'function' ? v8DPRCap() : 2)));
   renderer.setSize(frameW, frameH, false);
   camera.aspect = frameW / frameH;
   camera.updateProjectionMatrix();
@@ -1642,6 +1651,7 @@ function frame(now) {
   // v6 무지개 별비 3D 연출(아치·리본·오라·동물 친구) + 뱀돌이 말풍선 위치 추적
   BONUS_FX.update(dt, G.state === 'playing' ? G.speed : 0, G.bonus.active && G.state === 'playing', G.camT, G.time);
   updateSnakeSay();
+  if (typeof v8Frame === 'function') v8Frame(dt);
   BGM.update(dt);
   renderer.render(scene, camera);
 }
@@ -1823,6 +1833,7 @@ function init() {
 
   snake = buildSnake();
   scene.add(snake.group);
+  if (typeof v8ShadowsOn === 'function') v8ShadowsOn(snake.group);
 
   resize();
   if (window.ResizeObserver) new ResizeObserver(resize).observe(frameEl);
@@ -1911,7 +1922,8 @@ window.__snakeRacing = {
     return { level: +mistLevel.toFixed(2), visible: mistGroup.visible, n: MIST.length,
       sample: MIST.slice(0, 3).map(m => +m.sp.material.opacity.toFixed(3)) };
   },
-  get skyProps() { return skyProps; }
+  get skyProps() { return skyProps; },
+  get v8() { return typeof v8Info === 'function' ? v8Info() : null; }
 };
 
 init();
